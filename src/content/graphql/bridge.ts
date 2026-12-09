@@ -19,15 +19,17 @@ import {
   type GraphQLParseFailure,
   type ParsedGraphQL,
 } from './parse.ts';
-import { DETAIL_OPERATIONS } from './operations.ts';
+import {
+  DETAIL_OPERATIONS,
+  GRAPHQL_MESSAGE_SOURCE,
+  GRAPHQL_PAYLOAD_TYPE,
+  GRAPHQL_BRIDGE_READY_TYPE,
+} from './operations.ts';
 
 export interface ReplyLink {
   /** `legacy.in_reply_to_status_id_str`: the post this one answers, if any. */
   inReplyToId?: string;
 }
-
-const MESSAGE_SOURCE = 'post-to-card-graphql';
-const MESSAGE_TYPE = 'post-to-card:graphql-payload';
 
 /**
  * Only the newest payload per operation is worth keeping.
@@ -87,9 +89,10 @@ function handleMessage(event: MessageEvent): void {
     queryId?: string;
     body?: string;
     status?: number;
+    observedAt?: number;
   };
 
-  if (payload.source !== MESSAGE_SOURCE || payload.type !== MESSAGE_TYPE) return;
+  if (payload.source !== GRAPHQL_MESSAGE_SOURCE || payload.type !== GRAPHQL_PAYLOAD_TYPE) return;
   if (!payload.operationName || !payload.body || payload.status !== 200) return;
 
   // Which post each post answers is the one fact that proves a thread in a list
@@ -101,12 +104,16 @@ function handleMessage(event: MessageEvent): void {
   // dropped. The linkage read above is kept with it rather than thrown away,
   // because the detail parse wants exactly this map for exactly this body.
   if (DETAIL_OPERATIONS[payload.operationName] === true) {
-    cache.set(payload.operationName, {
-      body: payload.body,
-      queryId: payload.queryId || '',
-      observedAt: Date.now(),
-      replyLinks,
-    });
+    const observedAt = typeof payload.observedAt === 'number' ? payload.observedAt : Date.now();
+    const existing = cache.get(payload.operationName);
+    if (!existing || observedAt >= existing.observedAt) {
+      cache.set(payload.operationName, {
+        body: payload.body,
+        queryId: payload.queryId || '',
+        observedAt,
+        replyLinks,
+      });
+    }
   }
 }
 
@@ -117,6 +124,17 @@ export function initGraphQLBridge(): void {
   if (installCount > 0) return;
   installCount++;
   window.addEventListener('message', handleMessage);
+  // Signal the MAIN-world hook to replay any responses captured between
+  // `document_start` and `document_idle`, before this listener attached.
+  if (typeof window.postMessage === 'function') {
+    window.postMessage(
+      {
+        source: GRAPHQL_MESSAGE_SOURCE,
+        type: GRAPHQL_BRIDGE_READY_TYPE,
+      },
+      window.location.origin
+    );
+  }
 }
 
 export interface GraphQLLookup {

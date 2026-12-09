@@ -4,9 +4,11 @@
  */
 
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DomElement, DomImageElement, DomDocument, DomMutationObserver, DomShadowRoot, createDomElement } from '../env/browser.ts';
 import { createChromeMock } from '../env/chrome.ts';
-import { renderComponent, rasterizer, exportEngine, cardRenderer } from '../env/render.ts';
+import { renderComponent, rasterizer, exportEngine, cardRenderer, cssSheet } from '../env/render.ts';
 import { createSuite } from '../env/harness.ts';
 import { extractTweetData } from '../../src/content/adapter/extractor.ts';
 import { isThreadConnectedPair } from '../../src/content/adapter/thread.ts';
@@ -24,6 +26,7 @@ import {
   VISIBILITY_STYLE_ID,
   injectIntoActionBar,
   injectAll,
+  isActionBar,
   initTwitterInjection,
 } from '../../src/content/adapter/injection.ts';
 import { handleRadioKeyDown } from '../../src/content/ui/radioGroup.ts';
@@ -37,6 +40,17 @@ import { SINGLE_TWEET_HTML } from '../fixtures/single-tweet.ts';
 import { RETWEET_HTML } from '../fixtures/retweet.ts';
 import { PINNED_HTML } from '../fixtures/pinned.ts';
 import { COMMUNITY_NOTE_HTML } from '../fixtures/community-note.ts';
+import {
+  X_WEB_DETAIL_VIDEO_HTML,
+  X_WEB_PHOTO_POST_HTML,
+  X_WEB_ARTICLE_PREVIEW_HTML,
+  X_WEB_TRUNCATED_LINK_CARD_HTML,
+  X_WEB_TRANSLATED_QUOTE_WITH_MEDIA_HTML,
+  X_WEB_UNAVAILABLE_QUOTE_HTML,
+  X_WEB_REPOST_HTML,
+  X_WEB_PINNED_HTML,
+  X_WEB_COMMUNITY_NOTE_HTML,
+} from '../fixtures/x-web.ts';
 import { withoutTestIds } from '../fixtures/strip-testids.ts';
 import { loadUserPreferences, saveUserPreferences, subscribePreferences, STORAGE_KEY } from '../../src/content/prefs.ts';
 import { DEFAULT_CARD_CONFIG } from '../../src/content/ui/themes.ts';
@@ -2834,6 +2848,201 @@ test('Tier 2.91: focus stays in the group when the level just chosen turns out t
     scope.document = saved.document;
     scope.requestAnimationFrame = saved.requestAnimationFrame;
   }
+});
+
+test('Tier 2.92: empty author handles never merge as a same-author thread on detail pages', () => {
+  const container = createDomElement(`
+  <div id="conversation-container">
+    <article id="blank-a"><img src="https://pbs.twimg.com/profile_images/1/a_normal.jpg" /></article>
+    <article id="blank-b"><img src="https://pbs.twimg.com/profile_images/2/b_normal.jpg" /></article>
+  </div>
+  `);
+  const first = container.querySelector('#blank-a') as unknown as Element;
+  const second = container.querySelector('#blank-b') as unknown as Element;
+  const firstTweet = extractTweetData(first)!;
+  const secondTweet = extractTweetData(second)!;
+
+  assert.equal(firstTweet.author.handle, '');
+  assert.equal(secondTweet.author.handle, '');
+  assert.equal(
+    isThreadConnectedPair(
+      { isDetailPage: true },
+      { article: first, tweet: firstTweet },
+      { article: second, tweet: secondTweet }
+    ),
+    false,
+    'two empty handles are unknown authors, not a shared author'
+  );
+});
+
+test('Tier 2.93: unavailable quote card overrides base quote-card layout and keeps its label on one line', () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const sheet = cssSheet(path.resolve(currentDir, '../../src/content/styles/card.css'));
+  const baseIndex = sheet.findIndex((r) => r.selectors.includes('.quote-card'));
+  const unavailableIndex = sheet.findIndex((r) =>
+    r.selectors.includes('.quote-card.quote-card-unavailable')
+  );
+  assert.ok(baseIndex >= 0 && unavailableIndex > baseIndex, 'unavailable quote rule must come after .quote-card');
+  assert.equal(sheet[unavailableIndex].declares('flex-direction', 'row'), true);
+  assert.equal(sheet[unavailableIndex].declares('justify-content', 'center'), true);
+
+  const labelRule = sheet.find((r) => r.selectors.includes('.quote-unavailable-text'));
+  assert.ok(labelRule, 'card.css must style .quote-unavailable-text');
+  assert.equal(
+    labelRule.declares('white-space', 'nowrap'),
+    true,
+    'italic tombstone label must not wrap and clip inside cloned export boxes'
+  );
+});
+
+test('Tier 2.94: x-web logged-in DOM without data-testid extracts author, text, media, stats, timestamp, and article previews', () => {
+  // 1. Focused detail video post with inline <form> reply composer
+  const detail = extractTweetData(createDomElement(X_WEB_DETAIL_VIDEO_HTML) as unknown as Element)!;
+  assert.equal(detail.id, '2130512000782626933');
+  assert.equal(detail.author.name, '抹茶もなか');
+  assert.equal(detail.author.handle, '@GianMattya');
+  assert.equal(detail.author.verified, true);
+  assert.match(detail.author.avatarUrl, /E3vLzPt__400x400/, 'must not adopt reply composer avatar');
+  assert.match(detail.text, /nanobanana3/);
+  assert.equal(detail.timestamp, '11:56 · 2026年12月9日');
+  assert.equal(detail.stats?.reposts, '1');
+  assert.equal(detail.stats?.likes, '30');
+  assert.equal(detail.stats?.views, '1,491');
+  assert.equal(detail.media?.[0]?.type, 'video');
+  assert.equal(detail.translatedFrom, undefined);
+
+  // 2. Timeline photo post (must not misread author header as translation notice)
+  const photo = extractTweetData(createDomElement(X_WEB_PHOTO_POST_HTML) as unknown as Element)!;
+  assert.equal(photo.id, '2130471797061832751');
+  assert.equal(photo.author.name, '抹茶もなか');
+  assert.equal(photo.author.handle, '@GianMattya');
+  assert.equal(photo.text, 'アニメ風イラストの2値化デモ');
+  assert.equal(photo.timestamp, '4小时');
+  assert.equal(photo.stats?.replies, '4');
+  assert.equal(photo.stats?.reposts, '29');
+  assert.equal(photo.stats?.likes, '195');
+  assert.equal(photo.stats?.views, '1.3万');
+  assert.equal(photo.media?.[0]?.type, 'image');
+  assert.match(photo.media?.[0]?.url || '', /HZD0nBPbYAAwgaG/);
+  assert.equal(photo.media?.[0]?.aspectRatio, 1.778);
+  assert.equal(photo.translatedFrom, undefined, 'author header row must not be mistaken for a translation notice');
+
+  // 3. Article preview post
+  const articlePost = extractTweetData(createDomElement(X_WEB_ARTICLE_PREVIEW_HTML) as unknown as Element)!;
+  assert.equal(articlePost.author.handle, '@gloss_popz');
+  assert.equal(articlePost.article?.title, 'ボカロ・VTuber MV 14作品を画面構成で分解した');
+  assert.match(articlePost.article?.cover?.url || '', /HZAV8JuasAAgbfH/);
+  assert.equal(articlePost.media, undefined, 'article cover must not duplicate into post media');
+
+  // 4. Truncated post with inline Show more button and card_img link card
+  const truncatedPost = extractTweetData(createDomElement(X_WEB_TRUNCATED_LINK_CARD_HTML) as unknown as Element)!;
+  assert.equal(truncatedPost.author.handle, '@nayuengin');
+  assert.equal(truncatedPost.truncated, true);
+  assert.ok(!truncatedPost.text.includes('显示更多'), 'inline show-more button must be excluded from body text');
+  assert.match(truncatedPost.media?.[0]?.url || '', /Nyx-DlqO/);
+});
+
+test('Tier 2.95: x-web engagement bar is recognized regardless of UI language', () => {
+  const el = createDomElement(X_WEB_ARTICLE_PREVIEW_HTML);
+  const group = el.querySelector('div[role="group"]') as unknown as Element;
+  assert.ok(group, 'fixture has an action bar');
+  assert.equal(
+    isActionBar(group),
+    true,
+    'data-engagement-action markers identify x-web action bars without localized aria-label'
+  );
+});
+
+test('Tier 2.96: x-web Grok-translated bodies, quote media/timestamps, and unavailable quote frames', () => {
+  const translated = extractTweetData(
+    createDomElement(X_WEB_TRANSLATED_QUOTE_WITH_MEDIA_HTML) as unknown as Element
+  )!;
+  assert.equal(translated.author.handle, '@rodydavis');
+  assert.equal(translated.text, '看看这份 Antigravity 键盘快捷键速查表 👇🏼');
+  assert.equal(translated.translatedFrom, '翻译自 英语');
+  assert.ok(translated.quotePost, 'embedded-tweet-frame must extract quote');
+  assert.equal(translated.quotePost?.author.handle, '@NickVanderDev');
+  assert.match(translated.quotePost?.text || '', /Antigravity|antigravity/);
+  assert.equal(translated.quotePost?.timestamp, '12月8日');
+  assert.equal(translated.quotePost?.media?.length, 1, 'quote media inside nested <article> must not be dropped');
+  assert.match(translated.quotePost?.media?.[0]?.url || '', /HZQuotePhoto123/);
+
+  const unavail = extractTweetData(
+    createDomElement(X_WEB_UNAVAILABLE_QUOTE_HTML) as unknown as Element
+  )!;
+  assert.equal(unavail.author.handle, '@dotey');
+  assert.equal(unavail.quotePost?.isUnavailable, true, 'unavailable embedded-tweet-frame must become a tombstone');
+  assert.equal(unavail.quotePost?.text, '', 'tombstone notice must not be misread as quote body');
+});
+
+test('Tier 2.97: x-web repost wrapper unwraps cleanly, injects trigger, and pinned header classifies as pinned', () => {
+  const outer = createDomElement(X_WEB_REPOST_HTML);
+  const inner = Array.from(outer.children).find((c) => (c.tagName || '').toUpperCase() === 'ARTICLE')!;
+  assert.ok(inner, 'repost wrapper contains an inner article');
+
+  for (const target of [outer, inner]) {
+    const data = extractTweetData(target as unknown as Element)!;
+    assert.equal(data.id, '2130510608860914027');
+    assert.equal(data.author.handle, '@HaygxcMLS');
+    assert.equal(data.text, '#MGS ✌🏻️');
+    assert.equal(data.timestamp, '2小时');
+    assert.equal(data.retweetedBy, '@kojima_hideo');
+    assert.equal(data.diagnostics?.social, 'retweet');
+    assert.equal(data.quotePost, undefined, 'inner repost article must never be misclassified as a quote');
+    assert.equal(data.media?.length, 1);
+  }
+
+  // Trigger injection must reach the reposted post's action bar inside the wrapper,
+  // while skipping an embedded quote's action bar.
+  const prevDoc = (globalThis as any).document;
+  const doc = new DomDocument();
+  const main = doc.createElement('main');
+  main.appendChild(createDomElement(X_WEB_REPOST_HTML));
+  main.appendChild(createDomElement(X_WEB_TRANSLATED_QUOTE_WITH_MEDIA_HTML));
+  doc.body.appendChild(main);
+  (globalThis as any).document = doc;
+  try {
+    const injected = injectAll(() => {}, 'zh-CN');
+    assert.equal(injected, 2, 'one trigger on the reposted post and one on the quote-carrying post, never on the quoted post');
+    const quoteFrame = doc.querySelector('[data-slot="embedded-tweet-frame"]');
+    assert.equal(
+      quoteFrame?.querySelector('[data-post-to-card-btn="true"]'),
+      null,
+      'must not inject a trigger into an embedded quote frame'
+    );
+  } finally {
+    (globalThis as any).document = prevDoc;
+  }
+
+  const pinned = extractTweetData(createDomElement(X_WEB_PINNED_HTML) as unknown as Element)!;
+  assert.equal(pinned.author.handle, '@elonmusk');
+  assert.equal(pinned.diagnostics?.social, 'pinned');
+});
+
+test('Tier 2.98: x-web community notes (Grok-translated and untranslated overlay cards)', () => {
+  const translated = extractTweetData(
+    createDomElement(X_WEB_COMMUNITY_NOTE_HTML) as unknown as Element
+  )!;
+  assert.equal(translated.id, '2128755207894978568');
+  assert.equal(translated.translatedFrom, '翻译自 西班牙语');
+  assert.equal(
+    translated.communityNote,
+    '这段视频并非真实活动，而是由AI制作或编辑的素材。 x.com/David_eficaz/s…',
+    'must extract x-web note body without header, translation controls, rating footer, or join-birdwatch explainer'
+  );
+
+  // Also verify an untranslated x-web community note (same structure with no Grok row).
+  const untranslatedHtml = X_WEB_COMMUNITY_NOTE_HTML.replace(
+    /<div class="flex items-center">[\s\S]*?<button aria-label="关于自动翻译"[\s\S]*?<\/div>\s*/u,
+    ''
+  );
+  const untranslated = extractTweetData(
+    createDomElement(untranslatedHtml) as unknown as Element
+  )!;
+  assert.equal(
+    untranslated.communityNote,
+    '这段视频并非真实活动，而是由AI制作或编辑的素材。 x.com/David_eficaz/s…'
+  );
 });
 
 // -------------------------------------------------------------

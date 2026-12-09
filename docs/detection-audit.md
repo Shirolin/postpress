@@ -47,6 +47,19 @@
   正文按「排除状态行、翻译行与评分页脚」定位（`button` 与 `div[role="link"]` 是后两者的
   结构标记，笔记自己的链接是 `<a>`）。见 `docs/observed-dom-2026-11-06-community-note.md`，
   真实标记锁在 `tests/fixtures/community-note.ts`。
+- **登录态新版 `x-web`（XDS / Tailwind）客户端** —— **2026-12-09 实测**：X 已向登录态 Chrome 灰度
+  推送 `entry-client-*.js`，带来三处变化：（1）GraphQL 改走 `https://api.x.com/graphql/<queryId>/<Op>`
+  （`fetch`），无 `/i/api/` 前缀，且 payload 把正文/时间/计数/媒体迁至 `details`、`counts`、`media_entities2`、
+  `mention_entities`、`url_entities`（`verification.is_blue_verified` 对未认证账号也存在）；
+  （2）`<article>` 内 `data-testid` 与 `<time>` 全部为 0，改为页头同 `href="/<handle>"` 链接组 +
+  `<use href="#icon-verified-...">`、正文 `div[dir="auto"][lang]` 或 Grok 翻译后的
+  `div[dir="auto"].whitespace-pre-wrap.letterforms-chirp`（截断控件为内部 `<button>`）、照片/多图轮播
+  `a[data-engagement-action="media"]`、互动条 `[data-engagement-action="reply|retweet|like|bookmark"]`、
+  外链 `img[src*="card_img"]`、文章预览卡 `a[href$="/status/<id>"]`、引用框 `[data-slot="embedded-tweet-frame"]`
+  （含不可用引用），且详情主帖内嵌 `<form>` 回复框必须排除；
+  （3）转发由外层 `<article>`（含 `svg[data-icon="icon-repost-fill"]`）直接包裹内层被转发 `<article>`，置顶为
+  `svg[data-icon="icon-pin-fill"]`，社区笔记改为 `<a href="/i/birdwatch/n/...">` 覆盖层与其紧邻内容包装 `<div>`。详见
+  `docs/observed-dom-2026-12-09-x-web.md`，夹具见 `tests/fixtures/x-web.ts`。
 - **串的判据在 API，不在 DOM** —— **2026-10-10 实测**：X 自己的「这是同一串的下一节」条件是
   `legacy.in_reply_to_status_id_str === 上一条的 id_str`（同时 `in_reply_to_screen_name` 等于上一条作者，
   所以「同作者」是它的推论而不是独立条件），`conversation_id_str` 把整串绑在一起。

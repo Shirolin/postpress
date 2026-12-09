@@ -223,19 +223,6 @@
   color: var(--text-sec);
 }
 
-.quote-card-unavailable {
-  padding: 14px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.quote-unavailable-text {
-  font-size: 13px;
-  font-style: italic;
-  color: var(--text-sec);
-}
-
 /* -------------------------------------------------------------
    Aspect Ratio Rules (Downward Fluid Expansion: min-height floor)
 
@@ -1444,6 +1431,26 @@
 .post-to-card-target[data-quote-style="outlined"] .quote-card {
   background: transparent;
   border: var(--border-width, 1px) var(--rule-style, solid) var(--quote-border);
+}
+
+/* Declared after `.quote-card` so its padding and row centering win the
+   cascade. The text keeps a small inline cushion and `nowrap` because italic
+   glyph overhang in a shrink-wrapped export clone otherwise wraps the last
+   character onto a second line and clips it against `overflow: hidden`. */
+.quote-card.quote-card-unavailable {
+  padding: 14px 16px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.quote-unavailable-text {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--text-sec);
+  text-align: center;
+  padding-inline: 2px;
+  white-space: nowrap;
 }
 
 .quote-author {

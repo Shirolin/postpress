@@ -12,17 +12,33 @@
  * pinning it would make the extension break on a schedule.
  */
 
-import { WATCHED_OPERATIONS } from './operations.ts';
+import {
+  WATCHED_OPERATIONS,
+  GRAPHQL_MESSAGE_SOURCE,
+  GRAPHQL_PAYLOAD_TYPE,
+  GRAPHQL_BRIDGE_READY_TYPE,
+} from './operations.ts';
 
-const GRAPHQL_URL_PATTERN = /\/i\/api\/graphql\/[^/]+\/([A-Za-z0-9_]+)/;
+// Legacy `responsive-web` hits `/i/api/graphql/<queryId>/<Op>` on x.com;
+// the newer `x-web` client hits `https://api.x.com/graphql/<queryId>/<Op>` directly.
+const GRAPHQL_URL_PATTERN =
+  /(?:\/i\/api\/graphql|https?:\/\/api\.(?:x|twitter)\.com\/graphql)\/([^/?#]+)\/([A-Za-z0-9_]+)/;
 
-/** Namespace for messages crossing from the MAIN world into the content script. */
-const MESSAGE_SOURCE = 'post-to-card-graphql';
-const MESSAGE_TYPE = 'post-to-card:graphql-payload';
+/**
+ * Cap on responses held before the isolated content bridge attaches.
+ *
+ * `graphql-hook.js` runs at `document_start` while `content.js` runs at
+ * `document_idle`, so initial `TweetDetail` / timeline responses can finish
+ * before the bridge starts listening. Buffering a small FIFO ring lets the
+ * bridge replay them once ready without retaining bodies for the whole session.
+ */
+const MAX_BUFFERED_PAYLOADS = 16;
+const bufferedPayloads: GraphQLPayload[] = [];
+let bridgeReady = false;
 
 interface GraphQLPayload {
-  source: typeof MESSAGE_SOURCE;
-  type: typeof MESSAGE_TYPE;
+  source: typeof GRAPHQL_MESSAGE_SOURCE;
+  type: typeof GRAPHQL_PAYLOAD_TYPE;
   operationName: string;
   queryId: string;
   /** The response body, as text -- this is what X itself received. */
@@ -32,20 +48,19 @@ interface GraphQLPayload {
 }
 
 function extractRequestInfo(url: string): { operationName: string; queryId: string } | null {
-  if (typeof url !== 'string' || !url.includes('/i/api/graphql/')) return null;
+  if (typeof url !== 'string' || !url.includes('/graphql/')) return null;
 
   const pathMatch = GRAPHQL_URL_PATTERN.exec(url);
   if (!pathMatch) return null;
 
-  const operationName = pathMatch[1];
+  const queryId = pathMatch[1] || '';
+  const operationName = pathMatch[2];
   if (WATCHED_OPERATIONS[operationName] !== true) return null;
 
-  // Recover the rotated segment purely so the diagnostics can report a change.
-  const queryIdMatch = /\/i\/api\/graphql\/([^/]+)\//.exec(url);
-  return { operationName, queryId: queryIdMatch ? queryIdMatch[1] : '' };
+  return { operationName, queryId };
 }
 
-function post(payload: GraphQLPayload): void {
+function send(payload: GraphQLPayload): void {
   try {
     // The payload is all primitives, so the structured clone `postMessage`
     // performs crosses the world boundary as it is. It used to be
@@ -57,6 +72,34 @@ function post(payload: GraphQLPayload): void {
     // A response that cannot be cloned is simply not usable; the DOM channel
     // remains available.
   }
+}
+
+function post(payload: GraphQLPayload): void {
+  if (!bridgeReady) {
+    bufferedPayloads.push(payload);
+    while (bufferedPayloads.length > MAX_BUFFERED_PAYLOADS) {
+      bufferedPayloads.shift();
+    }
+  }
+  send(payload);
+}
+
+function installBridgeReadyListener(): void {
+  if ((window as unknown as { __ptcBridgeReadyHooked?: boolean }).__ptcBridgeReadyHooked) return;
+  window.addEventListener('message', (event: MessageEvent) => {
+    if (event.origin !== window.location.origin) return;
+    if (event.source && event.source !== window) return;
+    if (typeof event.data !== 'object' || event.data === null) return;
+    const msg = event.data as { source?: string; type?: string };
+    if (msg.source !== GRAPHQL_MESSAGE_SOURCE || msg.type !== GRAPHQL_BRIDGE_READY_TYPE) return;
+
+    bridgeReady = true;
+    const pending = bufferedPayloads.splice(0);
+    for (const payload of pending) {
+      send(payload);
+    }
+  });
+  (window as unknown as { __ptcBridgeReadyHooked?: boolean }).__ptcBridgeReadyHooked = true;
 }
 
 function installXhrHook(): void {
@@ -76,8 +119,8 @@ function installXhrHook(): void {
         const status = this.status;
         const body = status === 200 ? this.responseText : '';
         post({
-          source: MESSAGE_SOURCE,
-          type: MESSAGE_TYPE,
+          source: GRAPHQL_MESSAGE_SOURCE,
+          type: GRAPHQL_PAYLOAD_TYPE,
           operationName: info.operationName,
           queryId: info.queryId,
           body,
@@ -139,8 +182,8 @@ function installFetchHook(): void {
         .text()
         .then((body) => {
           post({
-            source: MESSAGE_SOURCE,
-            type: MESSAGE_TYPE,
+            source: GRAPHQL_MESSAGE_SOURCE,
+            type: GRAPHQL_PAYLOAD_TYPE,
             operationName: info.operationName,
             queryId: info.queryId,
             body,
@@ -160,6 +203,7 @@ function installFetchHook(): void {
 }
 
 try {
+  installBridgeReadyListener();
   installXhrHook();
   installFetchHook();
 } catch (error) {

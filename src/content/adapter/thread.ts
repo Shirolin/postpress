@@ -8,6 +8,7 @@
 
 import type { TweetData, ThreadData } from '../../types/tweet.ts';
 import { extractTweetData, extractTweetId } from './extractor.ts';
+import { EMBEDDED_TWEET_FRAME, isXWebRepostWrapper, unwrapXWebRepostArticle } from './ownership.ts';
 import { getReplyingToHandle } from './social.ts';
 import { lookupReplyLink } from '../graphql/bridge.ts';
 
@@ -258,8 +259,13 @@ export function isThreadConnectedPair(
   const { article: artA, tweet: tweetA } = earlier;
   const { article: artB, tweet: tweetB } = later;
 
-  // 1. Author must be identical
-  if (tweetA.author.handle.toLowerCase() !== tweetB.author.handle.toLowerCase()) {
+  // 1. Author must be known and identical. Two empty handles mean extraction
+  //    could not read either author (e.g. a DOM without `User-Name`), not
+  //    that the posts share one; treating "" === "" as a match merges every
+  //    unrelated post on a detail page into one blank thread.
+  const handleA = tweetA.author.handle.trim().toLowerCase();
+  const handleB = tweetB.author.handle.trim().toLowerCase();
+  if (!handleA || !handleB || handleA !== handleB) {
     return false;
   }
 
@@ -510,7 +516,8 @@ function resolveAncestorChain(
  * own scope, and the tests shaped the markup rather than the argument. A
  * second way to say the same thing is a second thing to keep in step.
  */
-export function extractContinuousThread(targetArticle: Element): ThreadData {
+export function extractContinuousThread(rawTargetArticle: Element): ThreadData {
+  const targetArticle = unwrapXWebRepostArticle(rawTargetArticle);
   const readTweet = createTweetReader();
   const targetTweet = readTweet(targetArticle);
   if (!targetTweet) {
@@ -531,12 +538,20 @@ export function extractContinuousThread(targetArticle: Element): ThreadData {
     container = targetArticle.ownerDocument || document;
   }
 
+  const isTopLevelTimelineArticle = (el: Element): boolean =>
+    !isXWebRepostWrapper(el) &&
+    !el.closest(`div[data-testid="quoteTweet"], ${EMBEDDED_TWEET_FRAME}`);
+
   let allArticles: Element[] = [];
   if (container) {
-    allArticles = Array.from(container.querySelectorAll(TWEET_ARTICLE_SELECTOR));
+    allArticles = Array.from(container.querySelectorAll(TWEET_ARTICLE_SELECTOR)).filter(
+      isTopLevelTimelineArticle
+    );
   }
   if (allArticles.length === 0) {
-    allArticles = Array.from(document.querySelectorAll(TWEET_ARTICLE_SELECTOR));
+    allArticles = Array.from(document.querySelectorAll(TWEET_ARTICLE_SELECTOR)).filter(
+      isTopLevelTimelineArticle
+    );
   }
 
   const targetIndex = allArticles.indexOf(targetArticle);

@@ -65,3 +65,8 @@ export const WATCHED_OPERATIONS: Record<string, true> = {
   ...DETAIL_OPERATIONS,
   ...LINKAGE_OPERATIONS,
 };
+
+/** Message protocol between the MAIN-world hook and the isolated content bridge. */
+export const GRAPHQL_MESSAGE_SOURCE = 'post-to-card-graphql';
+export const GRAPHQL_PAYLOAD_TYPE = 'post-to-card:graphql-payload';
+export const GRAPHQL_BRIDGE_READY_TYPE = 'post-to-card:graphql-bridge-ready';

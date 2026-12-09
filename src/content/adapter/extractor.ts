@@ -15,6 +15,7 @@ import {
   ARTICLE_READ_VIEW,
   resolveOwnership,
   ownerOf,
+  unwrapXWebRepostArticle,
   type TweetOwnership,
 } from './ownership.ts';
 
@@ -50,6 +51,103 @@ const COMMUNITY_NOTE_MARKER = '[data-testid="birdwatch-pivot"]';
 
 function isShowMoreMarker(el: Element): boolean {
   return el.getAttribute('data-testid') === SHOW_MORE_TESTID;
+}
+
+/**
+ * True when an element inside a post body is UI chrome rather than author text.
+ *
+ * Legacy X marks "Show more" with `tweet-text-show-more-link`; `x-web` renders
+ * it as a plain `<button>` child inside the `div[dir="auto"][lang]` body box.
+ * Author prose never contains a `<button>`.
+ */
+function isBodyControlMarker(el: Element): boolean {
+  return isShowMoreMarker(el) || (el.tagName || '').toUpperCase() === 'BUTTON';
+}
+
+/**
+ * True when `el` sits inside a `<form>`, such as `x-web`'s inline reply
+ * composer nested inside the focused detail `<article>`.
+ */
+function isInsideReplyComposer(el: Element): boolean {
+  return typeof el.closest === 'function' && Boolean(el.closest('form'));
+}
+
+const PROFILE_HREF_RE = /^\/([A-Za-z0-9_]{1,30})\/?$/;
+const PLAIN_STATUS_HREF_RE = /\/status\/(\d+)\/?$/;
+
+/**
+ * Locates a post's body element on X's `x-web` (XDS/Tailwind) client, which
+ * omits `data-testid="tweetText"`. Measured 2026-12-09: untranslated bodies
+ * carry `dir="auto"` and `lang`; Grok-translated bodies omit `lang` but keep
+ * `whitespace-pre-wrap` + `letterforms-chirp` (unlike display names or
+ * unavailable-quote tombstones, which omit `letterforms-chirp`).
+ */
+function isXWebBodyContainer(el: Element): boolean {
+  const cls = el.getAttribute('class') || '';
+  return cls.includes('whitespace-pre-wrap') && cls.includes('letterforms-chirp');
+}
+
+function findXWebTextElement(
+  scope: Element,
+  accept?: (el: Element) => boolean
+): Element | null {
+  const matchesBody = (el: Element): boolean => {
+    if (isInsideReplyComposer(el)) return false;
+    if (typeof el.closest === 'function' && el.closest('a, button, div[role="group"]')) return false;
+    if (accept && !accept(el)) return false;
+    return true;
+  };
+
+  for (const el of Array.from(scope.querySelectorAll('div[dir="auto"][lang]'))) {
+    if (matchesBody(el)) return el;
+  }
+  for (const el of Array.from(scope.querySelectorAll('div[dir="auto"]'))) {
+    if (isXWebBodyContainer(el) && matchesBody(el)) return el;
+  }
+  return null;
+}
+
+function findTweetTextElement(
+  scope: Element,
+  accept?: (el: Element) => boolean
+): Element | null {
+  const byTestId = Array.from(scope.querySelectorAll('div[data-testid="tweetText"]')).find(
+    (el) => !isInsideReplyComposer(el) && (!accept || accept(el))
+  );
+  if (byTestId) return byTestId;
+  return findXWebTextElement(scope, accept);
+}
+
+/**
+ * Locates the author's `@handle` anchor on `x-web`, where `User-Name` is
+ * absent. Excludes reply composers (`<form>`), body text mentions
+ * (`div[dir="auto"][lang]`), and action bars.
+ */
+function isInsideXWebBodyOrActionBar(el: Element): boolean {
+  if (typeof el.closest !== 'function') return false;
+  if (el.closest('div[dir="auto"][lang], div[role="group"]')) return true;
+  const dirAuto = el.closest('div[dir="auto"]');
+  return Boolean(dirAuto && isXWebBodyContainer(dirAuto));
+}
+
+function findXWebHandleLink(
+  scope: Element,
+  accept?: (el: Element) => boolean
+): Element | null {
+  const links = Array.from(scope.querySelectorAll('a[href^="/"]'));
+  for (const link of links) {
+    if (isInsideReplyComposer(link)) continue;
+    if (isInsideXWebBodyOrActionBar(link)) continue;
+    if (accept && !accept(link)) continue;
+    const href = link.getAttribute('href') || '';
+    const hrefMatch = PROFILE_HREF_RE.exec(href);
+    if (!hrefMatch) continue;
+    const text = (link.textContent || '').trim();
+    if (text.toLowerCase() === `@${hrefMatch[1].toLowerCase()}`) {
+      return link;
+    }
+  }
+  return null;
 }
 
 /** The article's reading surface inside a tweet, or null when there is none. */
@@ -100,20 +198,72 @@ function extractDisplayName(userNameEl: Element): string {
  * from an explicit container. Used for both the main tweet and the nested
  * quote box, so quote authors get identical treatment to the main author.
  */
-function extractAuthorFrom(userNameEl: Element | null, scope: Element): AuthorInfo {
-  const avatarImg = scope.querySelector('div[data-testid="Tweet-User-Avatar"] img') ||
-    scope.querySelector('img[src*="profile_images"]');
+function extractAuthorFrom(
+  userNameEl: Element | null,
+  scope: Element,
+  accept?: (el: Element) => boolean
+): AuthorInfo {
+  const avatarCandidates = [
+    ...Array.from(scope.querySelectorAll('div[data-testid="Tweet-User-Avatar"] img')),
+    ...Array.from(scope.querySelectorAll('img[src*="profile_images"]')),
+  ].filter((img) => !isInsideReplyComposer(img) && (!accept || accept(img)));
 
-  const avatarUrl = avatarImg
-    ? upgradeAvatarUrl(avatarImg.getAttribute('src') || '')
+  const firstAvatar = avatarCandidates[0] || null;
+  let avatarUrl = firstAvatar
+    ? upgradeAvatarUrl(firstAvatar.getAttribute('src') || '')
     : '';
 
   if (!userNameEl) {
+    // Fallback for X's `x-web` (XDS) client and testid-free DOMs: anchor on the
+    // header `@handle` profile link and read the sibling same-profile display
+    // name, avatar, and verified icon.
+    const handleLink = findXWebHandleLink(scope, accept);
+    if (!handleLink) {
+      return {
+        name: '',
+        handle: '',
+        avatarUrl,
+        verified: false,
+      };
+    }
+
+    const handle = (handleLink.textContent || '').trim();
+    const profilePath = (handleLink.getAttribute('href') || '').toLowerCase().replace(/\/+$/, '');
+    const sameProfileLinks = Array.from(scope.querySelectorAll('a[href^="/"]')).filter((link) => {
+      if (isInsideReplyComposer(link)) return false;
+      if (isInsideXWebBodyOrActionBar(link)) return false;
+      if (accept && !accept(link)) return false;
+      return (link.getAttribute('href') || '').toLowerCase().replace(/\/+$/, '') === profilePath;
+    });
+
+    let name = '';
+    for (const link of sameProfileLinks) {
+      const candidateText = restoreUnicodeEmojis(link).trim();
+      if (candidateText && !candidateText.startsWith('@')) {
+        name = candidateText;
+        break;
+      }
+    }
+
+    for (const link of sameProfileLinks) {
+      const img = link.querySelector('img[src*="profile_images"]');
+      if (img) {
+        avatarUrl = upgradeAvatarUrl(img.getAttribute('src') || '');
+        break;
+      }
+    }
+
+    const verifiedEl = Array.from(
+      scope.querySelectorAll(
+        'svg[data-testid="icon-verified"], svg[aria-label*="Verified"], use[href*="icon-verified"]'
+      )
+    ).find((el) => !isInsideReplyComposer(el) && (!accept || accept(el)));
+
     return {
-      name: '',
-      handle: '',
+      name,
+      handle,
       avatarUrl,
-      verified: false,
+      verified: Boolean(verifiedEl),
     };
   }
 
@@ -157,8 +307,15 @@ function extractAuthorFrom(userNameEl: Element | null, scope: Element): AuthorIn
 /**
  * Extracts AuthorInfo (name, handle, high-res avatar, verified badge).
  */
-function extractAuthorInfo(article: Element): AuthorInfo {
-  return extractAuthorFrom(article.querySelector('div[data-testid="User-Name"]'), article);
+function extractAuthorInfo(article: Element, ownership: TweetOwnership): AuthorInfo {
+  return extractAuthorFrom(
+    article.querySelector('div[data-testid="User-Name"]'),
+    article,
+    (el) => {
+      const owner = ownerOf(el, ownership);
+      return owner.post === 'tweet' && !owner.inArticleBody;
+    }
+  );
 }
 
 /**
@@ -237,8 +394,8 @@ function extractRichTokens(tweetTextEl: Element | null | undefined): RichToken[]
 
       // X's "Show more" control is chrome, not the author's words. Dropping it
       // here as well as in the text pass keeps the two views of the body in
-      // agreement even when X nests the control inside `tweetText`.
-      if (isShowMoreMarker(el)) return;
+      // agreement across both legacy `tweetText` and `x-web`'s inline `<button>`.
+      if (isBodyControlMarker(el)) return;
 
       const tagName = (el.tagName || '').toUpperCase();
 
@@ -409,10 +566,11 @@ function extractVideoMedia(
 ): MediaItem | null {
   if (!container) return null;
 
-  // A main-tweet scan must not adopt a video that belongs to a nested quote, nor
-  // one embedded in the prose of a long-form post's article.
+  // A main-tweet scan must not adopt a video that belongs to a nested quote,
+  // the reply composer, or the prose of a long-form post's article.
   const firstMatch = <E extends Element>(selector: string): E | undefined =>
     Array.from(container.querySelectorAll<E>(selector)).find((el) => {
+      if (isInsideReplyComposer(el)) return false;
       if (!excludeQuoted) return true;
       const owner = ownerOf(el, ownership);
       return owner.post === 'tweet' && !owner.inArticleBody;
@@ -687,11 +845,17 @@ function collectPhotoAndVideoMedia(
     return owner.post === 'quote' || owner.inArticle || owner.inArticleBody;
   };
 
-  // 1. Scan primary media slots (tweetPhoto wrappers).
+  // 1. Scan primary media slots (legacy `tweetPhoto` wrappers, or `x-web`'s
+  //    `a[data-engagement-action="media"]` photo links).
   // A tweet can contain multiple photos, GIFs, or a mix of both.
-  const photoSlots = Array.from(container.querySelectorAll('div[data-testid="tweetPhoto"]')).filter(
-    (slot) => !isExcluded(slot)
+  const legacyPhotoSlots = Array.from(container.querySelectorAll('div[data-testid="tweetPhoto"]')).filter(
+    (slot) => !isInsideReplyComposer(slot) && !isExcluded(slot)
   );
+  const photoSlots = legacyPhotoSlots.length > 0
+    ? legacyPhotoSlots
+    : Array.from(container.querySelectorAll('a[data-engagement-action="media"]')).filter(
+        (slot) => !isInsideReplyComposer(slot) && !isExcluded(slot)
+      );
 
   for (const slot of photoSlots.slice(0, MAX_MEDIA_PER_POST)) {
     if (isVideoOrGifSlot(slot)) {
@@ -810,27 +974,32 @@ function extractLinkCardMedia(
   ownership: TweetOwnership,
   excludeQuoted = true
 ): MediaItem | undefined {
+  const isOwnedCandidate = (el: Element): boolean => {
+    if (isInsideReplyComposer(el)) return false;
+    if (excludeQuoted) {
+      if (ownerOf(el, ownership).post === 'quote') return false;
+    } else {
+      const nestedQuote = ownership.nestedQuoteBox;
+      if (nestedQuote && nestedQuote !== el && nestedQuote.contains(el)) return false;
+    }
+    return true;
+  };
+
   const card = container.querySelector('[data-testid="card.wrapper"], [data-testid="card.layoutLarge.media"]');
-  if (!card) return undefined;
-
-  if (excludeQuoted) {
-    // Scanned from the tweet itself: a link card in the quoted post is not
-    // this tweet's.
-    if (ownerOf(card, ownership).post === 'quote') return undefined;
+  let img: Element | null | undefined;
+  if (card) {
+    if (!isOwnedCandidate(card)) return undefined;
+    // Prefer the dedicated card image testid, then any non-avatar image.
+    img = card.querySelector('img[data-testid="card-image"], img[src*="card_img"]') ||
+      Array.from(card.querySelectorAll('img')).find(candidate => {
+        const src = candidate.getAttribute('src') || '';
+        return src && !src.includes('profile_images') && !src.includes('/emoji/');
+      });
   } else {
-    // Scanned from inside a quoted post: a link card in *its* quoted post is
-    // not this level's. That is the quote nested one level further in, which
-    // the ownership already resolved.
-    const nestedQuote = ownership.nestedQuoteBox;
-    if (nestedQuote && nestedQuote !== card && nestedQuote.contains(card)) return undefined;
+    // `x-web` renders external link cards without `card.wrapper`; its preview
+    // image still comes from X's `card_img` CDN path.
+    img = Array.from(container.querySelectorAll('img[src*="card_img"]')).find(isOwnedCandidate);
   }
-
-  // Prefer the dedicated card image testid, then any non-avatar image.
-  const img = card.querySelector('img[data-testid="card-image"], img[src*="card_img"]') ||
-    Array.from(card.querySelectorAll('img')).find(candidate => {
-      const src = candidate.getAttribute('src') || '';
-      return src && !src.includes('profile_images') && !src.includes('/emoji/');
-    });
   if (!img) return undefined;
 
   const src = (img.getAttribute('src') || '').replace(/&amp;/g, '&').trim();
@@ -897,18 +1066,38 @@ const ARTICLE_PREVIEW_COVER = '[data-testid="article-cover-image"]';
  */
 function extractArticlePreview(article: Element, ownership: TweetOwnership): ArticleData | undefined {
   const coverBox = Array.from(article.querySelectorAll(ARTICLE_PREVIEW_COVER)).find(
-    (el) => ownerOf(el, ownership).post === 'tweet'
+    (el) => !isInsideReplyComposer(el) && ownerOf(el, ownership).post === 'tweet'
   );
-  if (!coverBox) return undefined;
+  if (coverBox) {
+    const textBox = coverBox.nextElementSibling;
+    const title = (textBox?.children?.[0]?.textContent || '').trim();
 
-  const textBox = coverBox.nextElementSibling;
-  const title = (textBox?.children?.[0]?.textContent || '').trim();
+    // A preview with no title says nothing about the article; the card would
+    // gain a cover it cannot name.
+    if (!title) return undefined;
 
-  // A preview with no title says nothing about the article; the card would
-  // gain a cover it cannot name.
-  if (!title) return undefined;
+    return { title, cover: coverFromImage(coverBox.querySelector('img')) };
+  }
 
-  return { title, cover: coverFromImage(coverBox.querySelector('img')) };
+  // `x-web` renders an article preview card as a permalink anchor wrapping the
+  // cover `img[src*="/media/"]` and the headline `div[dir="auto"]`, with no
+  // `article-cover-image` testid. Measured 2026-12-09.
+  const statusLinks = Array.from(article.querySelectorAll('a[href*="/status/"]'));
+  for (const link of statusLinks) {
+    if (isInsideReplyComposer(link)) continue;
+    if (ownerOf(link, ownership).post !== 'tweet') continue;
+    if (link.getAttribute('data-engagement-action') === 'media') continue;
+    const href = link.getAttribute('href') || '';
+    if (!PLAIN_STATUS_HREF_RE.test(href)) continue;
+    const coverImg = link.querySelector('img[src*="/media/"]');
+    const titleEl = link.querySelector('div[dir="auto"]');
+    const title = (titleEl?.textContent || '').trim();
+    if (coverImg && title) {
+      return { title, cover: coverFromImage(coverImg) };
+    }
+  }
+
+  return undefined;
 }
 
 /**
@@ -968,8 +1157,12 @@ function extractArticle(article: Element, ownership: TweetOwnership): ArticleDat
  */
 function isUnavailableMarker(container: Element): boolean {
   const hasPermalink = !!container.querySelector('a[href*="/status/"]');
-  const hasIdentity = !!container.querySelector('div[data-testid="User-Name"]');
-  const hasBody = !!container.querySelector('div[data-testid="tweetText"]');
+  const hasIdentity =
+    !!container.querySelector('div[data-testid="User-Name"]') ||
+    Boolean(findXWebHandleLink(container));
+  const hasBody =
+    !!container.querySelector('div[data-testid="tweetText"]') ||
+    Boolean(findXWebTextElement(container));
   if (hasPermalink && !hasIdentity && !hasBody) return true;
   // Some variants carry no permalink at all but still render no identity.
   return !hasIdentity && !hasBody && !!container.textContent?.trim();
@@ -1073,15 +1266,20 @@ function extractQuoteTweet(
   const quoteUser = Array.from(quoteBox.querySelectorAll('div[data-testid="User-Name"]')).find(
     (candidate) => isOwnedBy(candidate, quoteBox, nestedInScope)
   );
-  const quoteAuthor = extractAuthorFrom(quoteUser ?? null, quoteBox);
+  const quoteAuthor = extractAuthorFrom(
+    quoteUser ?? null,
+    quoteBox,
+    (candidate) => isOwnedBy(candidate, quoteBox, nestedInScope)
+  );
 
   // Text. The bodyless outer quote is the case the ownership rule is for: the
   // first tweetText in the box belongs to the inner quote, and reading it here
   // printed a stranger's words as this quote's own.
-  const textEl = Array.from(quoteBox.querySelectorAll('div[data-testid="tweetText"]')).find(
+  const textEl = findTweetTextElement(
+    quoteBox,
     (candidate) => isOwnedBy(candidate, quoteBox, nestedInScope)
   );
-  const text = textEl ? cleanTweetText(textEl, isShowMoreMarker) : '';
+  const text = textEl ? cleanTweetText(textEl, isBodyControlMarker) : '';
   const quoteRichTokens = textEl ? extractRichTokens(textEl) : [];
 
   // Permalink to the quoted post. A previewed quote may carry only a link to
@@ -1097,7 +1295,11 @@ function extractQuoteTweet(
   const timeEl = Array.from(quoteBox.querySelectorAll('time')).find(
     (candidate) => isOwnedBy(candidate, quoteBox, nestedInScope)
   );
-  const timestamp = timeEl?.getAttribute('datetime') || timeEl?.textContent?.trim() || '';
+  const timestamp =
+    timeEl?.getAttribute('datetime') ||
+    timeEl?.textContent?.trim() ||
+    extractXWebStatusTimestamp(quoteBox, (candidate) => isOwnedBy(candidate, quoteBox, nestedInScope)) ||
+    '';
 
   // Media: photos plus any video/GIF, with the video's own poster frame merged
   // away exactly as for the main tweet. Without this the quoted poster rendered
@@ -1106,16 +1308,23 @@ function extractQuoteTweet(
   // What this level owns is everything the box holds outside the quote nested in
   // it — the same question `ownerOf` answers for the tweet itself, so it is not
   // answered a second way here. The level is read under an ownership anchored at
-  // its own box, with the deeper quote as the quoted post. Without that the
-  // video pass falls back to scanning the whole box and adopts the deeper post's
-  // poster as this level's own: one previewed video rendered three times, once
-  // in the outer quote and twice in the inner.
+  // its own box (or its direct `<article>` inside an `x-web` embedded frame),
+  // with the deeper quote as the quoted post. Anchoring `scope` stops
+  // `isInsideNestedArticle` from walking up into the outer tweet `<article>` and
+  // classifying this quote's own media as excluded.
   //
   // The deeper quote is only read while the card would print it.
+  const quoteInnerArticle =
+    (quoteBox.tagName || '').toUpperCase() === 'ARTICLE'
+      ? quoteBox
+      : Array.from(quoteBox.querySelectorAll('article')).find(
+          (candidate) => !isInsideQuoteOf(candidate, nestedInScope)
+        ) || quoteBox;
   const nested = depth < QUOTE_LEVELS && nestedInScope
-    ? extractQuoteTweet(resolveOwnership(quoteBox), depth + 1)
+    ? extractQuoteTweet(resolveOwnership(quoteInnerArticle), depth + 1)
     : undefined;
   const levelOwnership: TweetOwnership = {
+    scope: quoteInnerArticle,
     quoteBox: nestedInScope,
     readView: null,
     nestedQuoteBox: null,
@@ -1158,19 +1367,10 @@ function extractQuoteTweet(
   }
 
   // Community note attached to this quoted post (excluding any deeper nested quote).
-  let quoteCommunityNote: string | undefined;
-  const quotePivots = quoteBox.querySelectorAll(COMMUNITY_NOTE_MARKER);
-  for (let i = 0; i < quotePivots.length; i++) {
-    const pivot = quotePivots[i];
-    if (!isOwnedBy(pivot, quoteBox, nestedInScope)) continue;
-    const body = findCommunityNoteBody(pivot);
-    if (!body) continue;
-    const noteText = cleanTweetText(body).trim();
-    if (noteText) {
-      quoteCommunityNote = noteText;
-      break;
-    }
-  }
+  const quoteCommunityNote = extractScopedCommunityNote(
+    quoteBox,
+    (pivot) => isOwnedBy(pivot, quoteBox, nestedInScope)
+  );
 
   // A marker that yielded no identity and no body is not a usable quote: X
   // leaves empty shells in some layouts, and rendering one produces a blank box.
@@ -1199,6 +1399,14 @@ function parseStatValue(el: Element | null): string | undefined {
   const text = span?.textContent?.trim();
   if (text && text.length > 0) return text;
 
+  // On `x-web` focused detail posts, the views anchor sits beside the timestamp
+  // with `<div>1,491</div><div>浏览</div>` instead of a `<span>`.
+  if ((el.tagName || '').toUpperCase() === 'A' && (el.getAttribute('href') || '').includes('/analytics')) {
+    const firstDiv = el.querySelector('div');
+    const divText = firstDiv?.textContent?.trim();
+    if (divText && /\d/.test(divText)) return divText;
+  }
+
   const aria = el.getAttribute('aria-label') || '';
   const match = aria.match(/([\d,.]+[KkMmBb]?)/);
   return match ? match[1] : undefined;
@@ -1213,16 +1421,39 @@ function extractTweetStats(article: Element, ownership: TweetOwnership): TweetSt
   // `querySelector` reported a stranger's counts as this tweet's.
   const actionBars = Array.from(article.querySelectorAll('div[role="group"]'));
   const actionBar = actionBars.find((bar) => {
+    if (isInsideReplyComposer(bar)) return false;
     const owner = ownerOf(bar, ownership);
     return owner.post === 'tweet' && !owner.inArticleBody;
   });
   if (!actionBar) return undefined;
 
-  const replies = parseStatValue(actionBar.querySelector('div[data-testid="reply"], button[data-testid="reply"]'));
-  const reposts = parseStatValue(actionBar.querySelector('div[data-testid="retweet"], div[data-testid="unretweet"], button[data-testid="retweet"]'));
-  const likes = parseStatValue(actionBar.querySelector('div[data-testid="like"], div[data-testid="unlike"], button[data-testid="like"]'));
-  const bookmarks = parseStatValue(actionBar.querySelector('div[data-testid="bookmark"], div[data-testid="removeBookmark"], button[data-testid="bookmark"]'));
-  const views = parseStatValue(actionBar.querySelector('div[data-testid="viewCount"], a[href*="/analytics"]'));
+  const replies = parseStatValue(
+    actionBar.querySelector('div[data-testid="reply"], button[data-testid="reply"], [data-engagement-action="reply"]')
+  );
+  const reposts = parseStatValue(
+    actionBar.querySelector(
+      'div[data-testid="retweet"], div[data-testid="unretweet"], button[data-testid="retweet"], [data-engagement-action="retweet"]'
+    )
+  );
+  const likes = parseStatValue(
+    actionBar.querySelector(
+      'div[data-testid="like"], div[data-testid="unlike"], button[data-testid="like"], [data-engagement-action="like"]'
+    )
+  );
+  const bookmarks = parseStatValue(
+    actionBar.querySelector(
+      'div[data-testid="bookmark"], div[data-testid="removeBookmark"], button[data-testid="bookmark"], [data-engagement-action="bookmark"]'
+    )
+  );
+  const viewsEl =
+    actionBar.querySelector('div[data-testid="viewCount"], a[href*="/analytics"]') ||
+    Array.from(article.querySelectorAll('a[href*="/analytics"]')).find((el) => {
+      if (isInsideReplyComposer(el)) return false;
+      const owner = ownerOf(el, ownership);
+      return owner.post === 'tweet' && !owner.inArticleBody;
+    }) ||
+    null;
+  const views = parseStatValue(viewsEl);
 
   if (!replies && !reposts && !likes && !bookmarks && !views) {
     return undefined;
@@ -1249,20 +1480,20 @@ function extractTweetStats(article: Element, ownership: TweetOwnership): TweetSt
  * container, the same one the media and stats passes already draw.
  */
 function findTweetStatusLink(article: Element, ownership: TweetOwnership): Element | null {
-  const links = article.querySelectorAll('a[href*="/status/"]');
-  for (let i = 0; i < links.length; i++) {
-    const link = links[i];
-    if (ownerOf(link, ownership).post === 'quote') continue;
-    return link;
-  }
-  return null;
+  const links = Array.from(article.querySelectorAll('a[href*="/status/"]')).filter(
+    (link) => !isInsideReplyComposer(link) && ownerOf(link, ownership).post !== 'quote'
+  );
+  // Prefer a plain status permalink over `/analytics` or `/photo/N` links.
+  const plain = links.find((link) => PLAIN_STATUS_HREF_RE.test(link.getAttribute('href') || ''));
+  return plain || links[0] || null;
 }
 
 /**
  * Extracts tweet ID from status link or current URL.
  */
 export function extractTweetId(article: Element): string {
-  return postIdentity(article, resolveOwnership(article)).id;
+  const tweetArticle = unwrapXWebRepostArticle(article);
+  return postIdentity(tweetArticle, resolveOwnership(tweetArticle)).id;
 }
 
 /**
@@ -1299,15 +1530,44 @@ function postIdentity(
 }
 
 /**
- * Extracts ISO 8601 UTC timestamp from <time> tag.
+ * Extracts timestamp text from an `x-web` plain status permalink (e.g.
+ * `"11:56 · 2026年12月9日"`, `"4小时"`), where X omits `<time>`.
+ */
+function extractXWebStatusTimestamp(
+  scope: Element,
+  accept: (link: Element) => boolean
+): string {
+  const links = Array.from(scope.querySelectorAll('a[href*="/status/"]'));
+  for (const link of links) {
+    if (isInsideReplyComposer(link)) continue;
+    if (!accept(link)) continue;
+    if (typeof link.closest === 'function' && link.closest('div[role="group"]')) continue;
+    if (!PLAIN_STATUS_HREF_RE.test(link.getAttribute('href') || '')) continue;
+    if (link.querySelector('img')) continue;
+    const text = (link.textContent || '').trim();
+    if (text && text.length <= 48 && /\d/.test(text)) {
+      return text;
+    }
+  }
+  return '';
+}
+
+/**
+ * Extracts ISO 8601 UTC timestamp from <time> tag, or `x-web` permalink text.
  */
 function extractTimestamp(article: Element, ownership: TweetOwnership): string {
   const timeEls = Array.from(article.querySelectorAll('time'));
-  const validTime = timeEls.find(t => ownerOf(t, ownership).post === 'tweet');
+  const validTime = timeEls.find(
+    (t) => !isInsideReplyComposer(t) && ownerOf(t, ownership).post === 'tweet'
+  );
   if (validTime) {
     return validTime.getAttribute('datetime') || validTime.textContent?.trim() || '';
   }
-  return '';
+
+  return extractXWebStatusTimestamp(
+    article,
+    (link) => ownerOf(link, ownership).post === 'tweet'
+  );
 }
 
 /**
@@ -1326,46 +1586,100 @@ function extractTranslationNotice(tweetTextEl: Element | null | undefined): stri
   const notice = tweetTextEl.previousElementSibling;
   if (!notice) return undefined;
 
+  // On `x-web`, the body's immediate previous sibling is the author header row
+  // (which holds Grok / More `<button>`s alongside the author's profile links).
+  // A translation notice never carries profile/status links or an avatar.
+  if (notice.querySelector('a[href^="/"], img[src*="profile_images"]')) return undefined;
+
   // The toggle is what separates this row from any other sibling; a post body is
   // never preceded by an unrelated button.
   if (!notice.querySelector('button')) return undefined;
 
   const rawLabel = Array.from(notice.querySelectorAll('span'))
-    .find(span => !span.closest('button'))
+    .find((span) => !span.closest('button') && Boolean(span.textContent?.trim()))
     ?.textContent?.trim();
 
   return rawLabel ? rawLabel.replace(/\s+/g, ' ') : undefined;
 }
 
 /**
+ * Locates community-note content containers within `scope`, accepting both
+ * legacy `[data-testid="birdwatch-pivot"]` and `x-web`'s `/i/birdwatch/`
+ * overlay card (`<a href="/i/birdwatch/...">` paired with its sibling wrapper).
+ */
+function findCommunityNoteContainers(scope: Element): Element[] {
+  const byTestId = Array.from(scope.querySelectorAll(COMMUNITY_NOTE_MARKER));
+  if (byTestId.length > 0) return byTestId;
+
+  const containers: Element[] = [];
+  const seen = new Set<Element>();
+  const links = Array.from(scope.querySelectorAll('a[href^="/i/birdwatch/"]'));
+  for (const link of links) {
+    if (isInsideReplyComposer(link)) continue;
+    // The overlay link spans the card with empty text and is immediately
+    // followed by the card's structured content wrapper `<div>`.
+    if ((link.textContent || '').trim() !== '') continue;
+    const sibling = link.nextElementSibling;
+    if (!sibling || (sibling.tagName || '').toUpperCase() !== 'DIV') continue;
+    if (!seen.has(sibling)) {
+      seen.add(sibling);
+      containers.push(sibling);
+    }
+  }
+  return containers;
+}
+
+/**
  * The body of one community note, or null when the block is not the shape this
  * build knows.
  *
- * The block is, in order: a status header, a spacer, an optional translation
- * row, the note body, a spacer, and the rating footer. The body has no
- * testid of its own and every class name is hashed, so it is found by what the
- * other three blocks are, not by position: the header carries a birdwatch icon,
- * the translation row carries buttons (auto-translate toggle) or an `<svg>`
- * icon ("Translated by Grok" with no buttons), and the footer's rating control
- * is a `div[role="link"]` (the note's own links are `<a>` elements, and emojis
- * in body text are `<img>`, never `<svg>`). What remains is the body. Position
- * alone would be one row short on an untranslated note, which has one block
- * fewer.
+ * Legacy `birdwatch-pivot` places the status header, optional translation row,
+ * note body and rating footer as direct children of one container; `x-web`
+ * nests the optional Grok translation row and body `<div>` inside the middle
+ * row, and renders the rating footer with `<a href="/i/birdwatch/...">`. Both
+ * shapes identify the body by ruling out header, translation and footer blocks.
  */
-function findCommunityNoteBody(pivot: Element): Element | null {
+function findCommunityNoteBody(pivot: Element, maxDepth = 1): Element | null {
+  const isHeaderOrFooter = (el: Element): boolean =>
+    Boolean(
+      el.querySelector(
+        '[data-testid="icon-birdwatch-fill"], [data-testid="icon-birdwatch-level"], svg[data-icon="icon-people-crowd-fill"], div[role="link"], a[href^="/i/birdwatch/"]'
+      )
+    );
+
   const children = childNodesOf(pivot);
   for (let i = 0; i < children.length; i++) {
     const child = children[i];
     if (child.nodeType !== 1) continue;
     const el = child as Element;
     if ((el.tagName || '').toUpperCase() !== 'DIV') continue;
-    if (el.querySelector('[data-testid="icon-birdwatch-fill"], [data-testid="icon-birdwatch-level"]')) continue;
-    if (el.querySelector('button')) continue;
-    if (el.querySelector('svg')) continue;
-    if (el.querySelector('div[role="link"]')) continue;
-    return el;
+    if (isHeaderOrFooter(el)) continue;
+
+    const hasChrome = Boolean(el.querySelector('button') || el.querySelector('svg'));
+    if (!hasChrome) return el;
+
+    // On `x-web`, a translated note groups the Grok translation row (which
+    // has `<button>` and `<svg>`) alongside the pure body `<div>` in one row.
+    if (maxDepth > 0) {
+      const inner = findCommunityNoteBody(el, maxDepth - 1);
+      if (inner) return inner;
+    }
   }
   return null;
+}
+
+function extractScopedCommunityNote(
+  scope: Element,
+  accept: (container: Element) => boolean
+): string | undefined {
+  for (const container of findCommunityNoteContainers(scope)) {
+    if (!accept(container)) continue;
+    const body = findCommunityNoteBody(container);
+    if (!body) continue;
+    const text = cleanTweetText(body).trim();
+    if (text) return text;
+  }
+  return undefined;
 }
 
 /**
@@ -1376,16 +1690,10 @@ function findCommunityNoteBody(pivot: Element): Element | null {
  * one whose owner is the tweet.
  */
 function extractCommunityNote(article: Element, ownership: TweetOwnership): string | undefined {
-  const pivots = article.querySelectorAll(COMMUNITY_NOTE_MARKER);
-  for (let i = 0; i < pivots.length; i++) {
-    const pivot = pivots[i];
-    if (ownerOf(pivot, ownership).post !== 'tweet') continue;
-    const body = findCommunityNoteBody(pivot);
-    if (!body) continue;
-    const text = cleanTweetText(body).trim();
-    if (text) return text;
-  }
-  return undefined;
+  return extractScopedCommunityNote(
+    article,
+    (container) => ownerOf(container, ownership).post === 'tweet'
+  );
 }
 
 /**
@@ -1398,7 +1706,11 @@ function extractCommunityNote(article: Element, ownership: TweetOwnership): stri
  * marker is considered, not just the first: a tweet's own can sit after a
  * quote's in document order, and stopping at the first would miss it.
  */
-function findTruncationMarker(article: Element, ownership: TweetOwnership): Element | null {
+function findTruncationMarker(
+  article: Element,
+  ownership: TweetOwnership,
+  validTextEl: Element | null
+): Element | null {
   const markers = article.querySelectorAll(SHOW_MORE_MARKER);
   for (let i = 0; i < markers.length; i++) {
     const marker = markers[i];
@@ -1406,6 +1718,11 @@ function findTruncationMarker(article: Element, ownership: TweetOwnership): Elem
     if (owner.post === 'quote') continue;
     if (owner.inArticle) continue;
     return marker;
+  }
+  // On `x-web`, "Show more" is an inline `<button>` inside the body container.
+  if (validTextEl) {
+    const inlineBtn = validTextEl.querySelector('button');
+    if (inlineBtn) return inlineBtn;
   }
   return null;
 }
@@ -1416,21 +1733,28 @@ function findTruncationMarker(article: Element, ownership: TweetOwnership): Elem
 export function extractTweetData(article: Element): TweetData | null {
   if (!article) return null;
 
+  // On `x-web`, a repost wraps the reposted post's `<article>` inside an outer
+  // `<article>` carrying the repost banner. Unwrap for content extraction while
+  // passing the original `article` to social helpers so both outer and inner
+  // entry points yield the same `retweetedBy` attribution.
+  const tweetArticle = unwrapXWebRepostArticle(article);
+
   // Who owns what in this tweet, resolved once. Every pass below asks the same
   // question — is this element the tweet's own, the quoted post's, or the
   // article's — and the answer does not change between one element and the
   // next, so it is asked once here rather than walked again per candidate.
-  const ownership = resolveOwnership(article);
+  const ownership = resolveOwnership(tweetArticle);
 
   // The id and the permalink come from that same answer, so the status link is
   // walked for once rather than per field.
-  const { id, url } = postIdentity(article, ownership);
-  const author = extractAuthorInfo(article);
+  const { id, url } = postIdentity(tweetArticle, ownership);
+  const author = extractAuthorInfo(tweetArticle, ownership);
 
-  const tweetTextEl = article.querySelector('div[data-testid="tweetText"]');
-  const validTextEl =
-    tweetTextEl && ownerOf(tweetTextEl, ownership).post === 'tweet' ? tweetTextEl : null;
-  const articleData = extractArticle(article, ownership);
+  const validTextEl = findTweetTextElement(
+    tweetArticle,
+    (el) => ownerOf(el, ownership).post === 'tweet'
+  );
+  const articleData = extractArticle(tweetArticle, ownership);
 
   // A post carrying an article ends with a link to it that X does not render.
   // Whether that link is an appended tail depends on the article being present,
@@ -1438,23 +1762,23 @@ export function extractTweetData(article: Element): TweetData | null {
   // is what the card falls back to when the token list is empty — and only for a
   // post that has one. A tweet merely ending with a link to someone else's
   // article keeps it: that is the author's own text.
-  let text = validTextEl ? cleanTweetText(validTextEl, isShowMoreMarker) : '';
+  let text = validTextEl ? cleanTweetText(validTextEl, isBodyControlMarker) : '';
   let richTokens = validTextEl ? extractRichTokens(validTextEl) : [];
   if (articleData) {
     text = stripTrailingArticleLink(text);
     richTokens = stripTrailingArticleToken(richTokens) || [];
   }
 
-  const timestamp = extractTimestamp(article, ownership);
-  const stats = extractTweetStats(article, ownership);
-  const media = extractTweetMedia(article, ownership);
+  const timestamp = extractTimestamp(tweetArticle, ownership);
+  const stats = extractTweetStats(tweetArticle, ownership);
+  const media = extractTweetMedia(tweetArticle, ownership);
   const quotePost = extractQuoteTweet(ownership);
   const retweetedBy = getRetweetedBy(article);
   const translatedFrom = validTextEl ? extractTranslationNotice(validTextEl) : undefined;
-  const communityNote = extractCommunityNote(article, ownership);
+  const communityNote = extractCommunityNote(tweetArticle, ownership);
   // X showed a preview with its "Show more" control; the rest of the body is not
   // in the DOM. The card states the cut rather than inventing an ending.
-  const truncated = Boolean(findTruncationMarker(article, ownership));
+  const truncated = Boolean(findTruncationMarker(tweetArticle, ownership, validTextEl));
 
   return {
     id,
@@ -1478,7 +1802,7 @@ export function extractTweetData(article: Element): TweetData | null {
     diagnostics: {
       text: validTextEl ? 'testid' : 'none',
       media: media && media.length > 0 ? 'testid' : 'none',
-      isUnavailable: isUnavailableMarker(article),
+      isUnavailable: isUnavailableMarker(tweetArticle),
       social: classifySocial(article),
     },
   };

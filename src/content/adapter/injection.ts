@@ -30,6 +30,7 @@
  */
 
 import { TWEET_ARTICLE_SELECTOR, TWEET_ARTICLE_SELECTORS, withDescendant } from './thread.ts';
+import { EMBEDDED_TWEET_FRAME, isXWebRepostWrapper } from './ownership.ts';
 import { loadUserPreferences, subscribePreferences } from '../prefs.ts';
 import { getTranslation, resolveLocale } from '../i18n.ts';
 import type { LocalePreference } from '../../types/card.ts';
@@ -693,7 +694,9 @@ function findActionBars(selector: string): Element[] {
  */
 export function isActionBar(el: Element): boolean {
   if (
-    el.querySelector('button[data-testid="reply"], button[data-testid="retweet"], button[data-testid="unretweet"], button[data-testid="like"], button[data-testid="unlike"]')
+    el.querySelector(
+      'button[data-testid="reply"], button[data-testid="retweet"], button[data-testid="unretweet"], button[data-testid="like"], button[data-testid="unlike"], [data-engagement-action="reply"], [data-engagement-action="retweet"], [data-engagement-action="like"]'
+    )
   ) {
     return true;
   }
@@ -708,12 +711,14 @@ export function isActionBar(el: Element): boolean {
  * nested inside it.
  */
 function isTopLevelActionBar(el: Element): boolean {
-  if (el.closest('div[data-testid="quoteTweet"]')) return false;
-  // A group inside a nested <article> is a quoted post's own action bar.
+  if (el.closest(`div[data-testid="quoteTweet"], ${EMBEDDED_TWEET_FRAME}`)) return false;
+  // A group inside a nested <article> is a quoted post's own action bar,
+  // except on `x-web` where a repost wraps the reposted post's `<article>`
+  // inside an outer repost-banner `<article>`.
   let node: Element | null = el.parentElement;
   let depth = 0;
   while (node) {
-    if ((node.tagName || '').toUpperCase() === 'ARTICLE') {
+    if ((node.tagName || '').toUpperCase() === 'ARTICLE' && !isXWebRepostWrapper(node)) {
       depth++;
       if (depth > 1) return false;
     }

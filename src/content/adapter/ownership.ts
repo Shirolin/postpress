@@ -28,11 +28,47 @@
 /** The article's reading surface: the nested <article> holding the prose. */
 export const ARTICLE_READ_VIEW = '[data-testid="twitterArticleReadView"]';
 
-/**
- * The article's own content region. Media and links inside it belong to the
+/** The article's own content region. Media and links inside it belong to the
  * article, not to the tweet that carries it.
  */
 export const ARTICLE_BODY = '[data-testid="twitterArticleRichTextView"], [data-testid="longformRichTextComponent"]';
+
+/**
+ * X's `x-web` (XDS) embedded quote container, used for both active quotes
+ * (wrapping a nested `<article>`) and unavailable quote placeholders (with no
+ * nested `<article>`). Measured 2026-12-09.
+ */
+export const EMBEDDED_TWEET_FRAME = '[data-slot="embedded-tweet-frame"]';
+
+/**
+ * True when `article` is an `x-web` repost wrapper `<article>` holding a repost
+ * banner (`svg[data-icon="icon-repost-fill"]`) alongside a direct child
+ * `<article>` for the reposted tweet itself. Measured 2026-12-09.
+ */
+export function isXWebRepostWrapper(article: Element | null | undefined): boolean {
+  if (!article || (article.tagName || '').toUpperCase() !== 'ARTICLE') return false;
+  if (article.getAttribute('data-testid') === 'tweet') return false;
+  const children = Array.from(article.children || []);
+  const hasInnerArticle = children.some((c) => (c.tagName || '').toUpperCase() === 'ARTICLE');
+  if (!hasInnerArticle) return false;
+  return children.some(
+    (c) =>
+      (c.tagName || '').toUpperCase() !== 'ARTICLE' &&
+      Boolean(c.querySelector('svg[data-icon="icon-repost-fill"]'))
+  );
+}
+
+/**
+ * Unwraps an `x-web` repost wrapper `<article>` to the inner `<article>` that
+ * actually holds the reposted tweet. For any other element, returns it as-is.
+ */
+export function unwrapXWebRepostArticle(article: Element): Element {
+  if (!isXWebRepostWrapper(article)) return article;
+  const inner = Array.from(article.children || []).find(
+    (c) => (c.tagName || '').toUpperCase() === 'ARTICLE'
+  );
+  return inner || article;
+}
 
 /** Which post an element belongs to. */
 export type PostOwner = 'tweet' | 'quote';
@@ -62,6 +98,13 @@ export interface Owner {
  * markup and the answer does not change between one element and the next.
  */
 export interface TweetOwnership {
+  /**
+   * The root element this ownership was resolved against (the tweet `<article>`
+   * at top level, or the quote container's own `<article>` inside
+   * `extractQuoteTweet`). Stops nested-`<article>` checks from walking past the
+   * current scope into an outer tweet or repost wrapper.
+   */
+  scope?: Element;
   /** The box holding the quoted post, when the tweet quotes one. */
   quoteBox: Element | null;
   /** The article's reading surface, when the tweet carries an article. */
@@ -105,12 +148,34 @@ function isInsideArticleBody(el: Element): boolean {
  * filtered out of the media pass. So the walk skips the article's reading
  * surface when deciding what counts as an article boundary.
  */
-function isInsideNestedArticle(el: Element): boolean {
+function isInsideNestedArticle(el: Element, stopAt?: Element): boolean {
   let curr: Element | null = el.parentElement;
+  if (stopAt) {
+    const scopeIsArticle = (stopAt.tagName || '').toUpperCase() === 'ARTICLE';
+    let seenInnerArticle = false;
+    while (curr && curr !== stopAt) {
+      const isReadView = isInsideArticleReadView(curr);
+      if (
+        (curr.tagName || '').toUpperCase() === 'ARTICLE' &&
+        !isReadView &&
+        !isXWebRepostWrapper(curr)
+      ) {
+        if (scopeIsArticle || seenInnerArticle) return true;
+        seenInnerArticle = true;
+      }
+      curr = curr.parentElement;
+    }
+    return false;
+  }
+
   let seenArticle = false;
   while (curr) {
     const isReadView = isInsideArticleReadView(curr);
-    if ((curr.tagName || '').toUpperCase() === 'ARTICLE' && !isReadView) {
+    if (
+      (curr.tagName || '').toUpperCase() === 'ARTICLE' &&
+      !isReadView &&
+      !isXWebRepostWrapper(curr)
+    ) {
       if (seenArticle) return true;
       seenArticle = true;
     }
@@ -160,14 +225,28 @@ export function findQuoteContainer(article: Element, exclude?: Element | null): 
     : undefined;
   if (byPreviewTestId) return byPreviewTestId;
 
+  // 1c. Canonical quote frame on X's `x-web` (XDS) client. Present on both
+  //     active quotes (wrapping a nested `<article>`) and unavailable quote
+  //     placeholders (which carry no nested `<article>` at all).
+  const byEmbeddedFrame = Array.from(article.querySelectorAll(EMBEDDED_TWEET_FRAME)).find(
+    (candidate) => !isInsideArticleBody(candidate) && isNotSelf(candidate)
+  );
+  if (byEmbeddedFrame) return byEmbeddedFrame;
+
   // 2. Nested <article> — the quoted post rendered as its own article. The
   //    article's reading surface is a nested <article> as well, and a bare
   //    `querySelector('article')` matched it every time, turning a long-form
   //    post into a fake quote box holding its own article. A quoted post carries
   //    no read view, so skipping that subtree leaves genuine quotes intact —
   //    including a quote inside an article, which keeps its own `quoteTweet`.
-  const nestedArticle = Array.from(article.querySelectorAll('article')).find(
-    (candidate) => !isInsideArticleReadView(candidate) && isNotSelf(candidate)
+  //    An `x-web` repost wrapper also nests the reposted post as a direct child
+  //    `<article>`; unwrap it first so that child is never mistaken for a quote.
+  const searchScope = unwrapXWebRepostArticle(article);
+  const nestedArticle = Array.from(searchScope.querySelectorAll('article')).find(
+    (candidate) =>
+      !isInsideArticleReadView(candidate) &&
+      !isXWebRepostWrapper(candidate) &&
+      isNotSelf(candidate)
   );
   if (nestedArticle) return nestedArticle;
 
@@ -216,13 +295,25 @@ export function findQuoteContainer(article: Element, exclude?: Element | null): 
  * the same tweet.
  */
 export function resolveOwnership(article: Element): TweetOwnership {
-  const quoteBox = findQuoteContainer(article);
+  const scope = unwrapXWebRepostArticle(article);
+  const quoteBox = findQuoteContainer(scope);
+  // When `quoteBox` is an `x-web` `[data-slot="embedded-tweet-frame"]`, its own
+  // body `<article>` sits directly inside it — searching inside that `<article>`
+  // (when present) avoids mistaking the quote's own `<article>` for a level-2
+  // nested quote.
+  const quoteInnerScope =
+    quoteBox && quoteBox.matches?.(EMBEDDED_TWEET_FRAME)
+      ? Array.from(quoteBox.children || []).find(
+          (c) => (c.tagName || '').toUpperCase() === 'ARTICLE'
+        ) || quoteBox
+      : quoteBox;
   return {
+    scope,
     quoteBox,
-    readView: article.querySelector(ARTICLE_READ_VIEW),
+    readView: scope.querySelector(ARTICLE_READ_VIEW),
     // The quoted post's own quoted post. Resolved from the quote box rather
     // than from the tweet, because that is where it lives.
-    nestedQuoteBox: quoteBox ? findQuoteContainer(quoteBox) : null,
+    nestedQuoteBox: quoteInnerScope ? findQuoteContainer(quoteInnerScope, quoteBox) : null,
   };
 }
 
@@ -245,7 +336,7 @@ export function ownerOf(el: Element, ownership: TweetOwnership): Owner {
   // A quoted post rendered as its own <article> rather than a marked box:
   // the nesting is the only signal, and the article's own reading surface is
   // skipped so a long-form post's article is not mistaken for one.
-  const inNestedArticle = isInsideNestedArticle(el);
+  const inNestedArticle = isInsideNestedArticle(el, ownership.scope);
 
   // The box itself counts as the quoted post's: it is that post's container,
   // and the first signal the old answer used — the box's own marker — said so

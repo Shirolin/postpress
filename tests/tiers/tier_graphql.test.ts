@@ -782,6 +782,325 @@ test('gql.35: all twenty media items X now allows reach the card', () => {
   assert.match(media![19].url, /twenty_19\.jpg/, 'the last item is not dropped');
 });
 
+test('gql.36: a hollow tweet shell yields no thread so the resolver falls back to DOM', () => {
+  // When X shifts `core`/`legacy` while `rest_id` and `avatar` survive, a
+  // tweet carrying neither author identity nor own content must be rejected
+  // instead of short-circuiting the DOM fallback with a blank card.
+  const payload = JSON.stringify({
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          {
+            type: 'TimelineAddEntries',
+            entries: [
+              {
+                entryId: 'tweet-9501',
+                content: {
+                  itemContent: {
+                    tweet_results: {
+                      result: {
+                        __typename: 'Tweet',
+                        rest_id: '9501',
+                        core: {
+                          user_results: {
+                            result: {
+                              avatar: { image_url: 'https://pbs.twimg.com/profile_images/1/a_normal.jpg' },
+                            },
+                          },
+                        },
+                        quoted_status_result: {
+                          result: { __typename: 'TweetTombstone' },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  const parsed = parseTweetDetailResponse(payload, 'TweetDetail', 'q1', '9501');
+  assert.equal(parsed.thread, null, 'a hollow shell must not be treated as a valid thread');
+  assert.equal(parsed.failure?.reason, 'no-tweets');
+});
+
+test('gql.37: empty handles are never treated as a single-author thread', () => {
+  const makeEntry = (id: string, text: string, sortIndex: string) => ({
+    entryId: `tweet-${id}`,
+    sortIndex,
+    content: {
+      itemContent: {
+        tweet_results: {
+          result: {
+            __typename: 'Tweet',
+            rest_id: id,
+            core: { user_results: { result: {} } },
+            legacy: { full_text: text },
+          },
+        },
+      },
+    },
+  });
+
+  const payload = JSON.stringify({
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          {
+            type: 'TimelineAddEntries',
+            entries: [
+              makeEntry('9601', 'root post', '3'),
+              makeEntry('9602', 'reply from someone else', '2'),
+              makeEntry('9603', 'another unrelated reply', '1'),
+            ],
+          },
+        ],
+      },
+    },
+  });
+
+  const parsed = parseTweetDetailResponse(payload, 'TweetDetail', 'q1', '9601');
+  assert.ok(parsed.thread, 'a target post with own text is still usable');
+  assert.deepEqual(
+    parsed.thread!.tweets.map((t) => t.id),
+    ['9601'],
+    'unknown handles must not merge unrelated posts into one thread'
+  );
+  assert.equal(parsed.thread!.isSingle, true);
+});
+
+test('gql.38: early payloads captured before bridge attach are replayed on bridge ready', async () => {
+  const scope = globalThis as Record<string, unknown>;
+  const savedWindow = scope.window;
+  const savedXhr = scope.XMLHttpRequest;
+
+  const messageListeners: Array<(event: any) => void> = [];
+  const posted: Array<{ data: any; origin: string }> = [];
+
+  class FakeXhr {
+    status = 200;
+    responseText = '';
+    private loadListeners: Array<() => void> = [];
+    open(_method: string, _url: string) {}
+    addEventListener(type: string, cb: () => void) {
+      if (type === 'load') this.loadListeners.push(cb);
+    }
+    emitLoad() {
+      for (const cb of this.loadListeners) cb();
+    }
+  }
+
+  const fakeWindow = {
+    location: { origin: 'https://x.com' },
+    fetch: async () => ({ status: 200, clone: () => ({ text: async () => '{}' }) }),
+    addEventListener(type: string, cb: (event: any) => void) {
+      if (type === 'message') messageListeners.push(cb);
+    },
+    postMessage(data: any, origin: string) {
+      posted.push({ data, origin });
+      for (const cb of [...messageListeners]) {
+        cb({ origin, source: fakeWindow, data });
+      }
+    },
+  };
+
+  scope.window = fakeWindow;
+  scope.XMLHttpRequest = FakeXhr;
+
+  try {
+    await import('../../src/content/graphql/hook.ts');
+
+    // Capture a TweetDetail payload before any bridge listener is attached.
+    const xhr = new FakeXhr();
+    xhr.open('GET', 'https://x.com/i/api/graphql/qid123/TweetDetail?variables={}');
+    xhr.responseText = '{"data":{"early":true}}';
+    xhr.emitLoad();
+
+    assert.equal(
+      posted.filter((m) => m.data?.type === 'post-to-card:graphql-payload').length,
+      1,
+      'initial capture posts once immediately'
+    );
+
+    // Bridge attaches later at document_idle and announces readiness.
+    const replayed: any[] = [];
+    fakeWindow.addEventListener('message', (event: any) => {
+      if (event.data?.type === 'post-to-card:graphql-payload') {
+        replayed.push(event.data);
+      }
+    });
+    fakeWindow.postMessage(
+      { source: 'post-to-card-graphql', type: 'post-to-card:graphql-bridge-ready' },
+      'https://x.com'
+    );
+
+    assert.equal(replayed.length, 1, 'bridge receives the buffered early payload');
+    assert.equal(replayed[0].operationName, 'TweetDetail');
+    assert.equal(replayed[0].body, '{"data":{"early":true}}');
+
+    // A second ready signal must not replay an already-drained buffer.
+    fakeWindow.postMessage(
+      { source: 'post-to-card-graphql', type: 'post-to-card:graphql-bridge-ready' },
+      'https://x.com'
+    );
+    assert.equal(replayed.length, 1, 'buffer is cleared after replay');
+
+    // `x-web` calls `https://api.x.com/graphql/<queryId>/<Op>` via `fetch`
+    // without `/i/api/`; patchedFetch must intercept and forward it too.
+    const xWebFetched: any[] = [];
+    fakeWindow.addEventListener('message', (event: any) => {
+      if (event.data?.operationName === 'TweetResultByRestId') {
+        xWebFetched.push(event.data);
+      }
+    });
+    await (fakeWindow.fetch as (url: string) => Promise<any>)(
+      'https://api.x.com/graphql/KJx23lgF_dPw0AUrzzMXrg/TweetResultByRestId?variables={}'
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(xWebFetched.length, 1, 'api.x.com/graphql fetch must be intercepted');
+    assert.equal(xWebFetched[0].queryId, 'KJx23lgF_dPw0AUrzzMXrg');
+    assert.equal(xWebFetched[0].operationName, 'TweetResultByRestId');
+  } finally {
+    scope.window = savedWindow;
+    scope.XMLHttpRequest = savedXhr;
+  }
+});
+
+test('gql.39: parses api.x.com/graphql (x-web) details, counts, media_entities2, snake_case entries, and verification flags', () => {
+  const payload = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          {
+            __typename: 'TimelineAddEntries',
+            entries: [
+              {
+                entry_id: 'cursor-top-1',
+                sort_index: '999',
+                content: { __typename: 'TimelineTimelineCursor', cursor_type: 'Top', value: 'x' },
+              },
+              {
+                entry_id: 'tweet-2130461112986738901',
+                sort_index: '2130548344013979648',
+                content: {
+                  __typename: 'TimelineTimelineItem',
+                  content: {
+                    __typename: 'TimelineTweet',
+                    tweet_results: {
+                      result: {
+                        __typename: 'Tweet',
+                        rest_id: '2130461112986738901',
+                        core: {
+                          user_results: {
+                            result: {
+                              __typename: 'User',
+                              avatar: { image_url: 'https://pbs.twimg.com/profile_images/201/abc_normal.jpg' },
+                              core: { name: '阿mi', screen_name: 'woshiamio' },
+                              verification: { is_blue_verified: false },
+                            },
+                          },
+                        },
+                        counts: {
+                          reply_count: 8,
+                          retweet_count: 2,
+                          favorite_count: 132,
+                          bookmark_count: 1,
+                        },
+                        details: {
+                          created_at_ms: 1796776486000,
+                          display_text_range: [0, 12],
+                          full_text: 'Hello #xweb! https://t.co/mediaTail',
+                          hashtag_entities: [{ indices: [6, 11], text: 'xweb' }],
+                          cashtag_entities: [],
+                          in_reply_to_status_id_str: '2130461112986738000',
+                        },
+                        legacy: {
+                          conversation_id_str: '2130461112986738000',
+                          entities: {
+                            media: [{ expanded_url: 'https://x.com/woshiamio/status/2130461112986738901/photo/1' }],
+                          },
+                          lang: 'zh',
+                        },
+                        media_entities2: [
+                          {
+                            __typename: 'ApiMediaEntity',
+                            id_str: '2130461099275571200',
+                            media_url_https: 'https://pbs.twimg.com/media/HZDrFQYb0AAyBpe.jpg',
+                            original_info: { width: 1068, height: 1037 },
+                            type: 'photo',
+                          },
+                        ],
+                        mention_entities: [],
+                        url_entities: [],
+                        views: { count: '4064' },
+                        quoted_status_result: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '2127826558102749355',
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: 'User',
+                                  avatar: { image_url: 'https://pbs.twimg.com/profile_images/205/grok_normal.jpg' },
+                                  core: { name: 'Grok', screen_name: 'grok' },
+                                  verification: { is_blue_verified: true, verified_type: 'Business' },
+                                },
+                              },
+                            },
+                            details: {
+                              created_at_ms: 1796148359000,
+                              display_text_range: [0, 15],
+                              full_text: 'Give Grok Build',
+                              hashtag_entities: [],
+                              cashtag_entities: [],
+                            },
+                            legacy: { lang: 'en' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const body = JSON.stringify(payload);
+  const parsed = parseTweetDetailResponse(body, 'TweetDetail', 'qid-xweb', '2130461112986738901');
+  assert.ok(parsed.thread, 'x-web GraphQL payload must produce a thread');
+  const tweet = parsed.thread.tweets[0];
+  assert.equal(tweet.author.handle, '@woshiamio');
+  assert.equal(tweet.author.verified, false, 'verification.is_blue_verified: false must not report verified');
+  assert.equal(tweet.text, 'Hello #xweb!');
+  assert.equal(tweet.timestamp, new Date(1796776486000).toISOString());
+  assert.equal(tweet.stats?.replies, '8');
+  assert.equal(tweet.stats?.reposts, '2');
+  assert.equal(tweet.stats?.likes, '132');
+  assert.equal(tweet.stats?.bookmarks, '1');
+  assert.equal(tweet.stats?.views, '4064');
+  assert.equal(tweet.media?.length, 1, 'media_entities2 must supersede bare legacy.entities.media stubs');
+  assert.match(tweet.media?.[0]?.url || '', /HZDrFQYb0AAyBpe/);
+  assert.equal(tweet.quotePost?.author.handle, '@grok');
+  assert.equal(tweet.quotePost?.author.verified, true);
+  assert.equal(tweet.quotePost?.text, 'Give Grok Build');
+  assert.equal(tweet.quotePost?.timestamp, new Date(1796148359000).toISOString());
+
+  const links = parseReplyLinkage(body);
+  assert.equal(
+    links.get('2130461112986738901')?.inReplyToId,
+    '2130461112986738000',
+    'parseReplyLinkage must read reply linkage from x-web details.full_text tweets'
+  );
+});
+
 export function runTierGraphQL() {
   return run();
 }

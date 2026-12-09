@@ -85,12 +85,41 @@ function parseRichTokens(text: string, entityContainer: unknown): RichToken[] | 
 
 /**
  * Picks the entity container that matches the body text in use: long posts keep
- * their entities beside the note body, shorter posts under `legacy`.
+ * their entities beside the note body, legacy posts under `legacy.entities`,
+ * and `api.x.com/graphql/` (`x-web`) posts under `details.{hashtag,cashtag}_entities`
+ * plus top-level `mention_entities` / `url_entities`.
  */
-function entitySourceFor(noteResult: unknown, legacy: Json): unknown {
+function tweetEntitiesFor(tweet: Json, legacy: Json): unknown {
+  const legacyEntities = isObject(legacy.entities) ? legacy.entities : undefined;
+  if (
+    legacyEntities &&
+    (Array.isArray(legacyEntities.hashtags) ||
+      Array.isArray(legacyEntities.symbols) ||
+      Array.isArray(legacyEntities.user_mentions) ||
+      Array.isArray(legacyEntities.urls))
+  ) {
+    return legacyEntities;
+  }
+  const details = isObject(tweet.details) ? tweet.details : undefined;
+  const hasXWebEntities =
+    (details && (Array.isArray(details.hashtag_entities) || Array.isArray(details.cashtag_entities))) ||
+    Array.isArray(tweet.mention_entities) ||
+    Array.isArray(tweet.url_entities);
+  if (hasXWebEntities) {
+    return {
+      hashtags: details?.hashtag_entities,
+      symbols: details?.cashtag_entities,
+      user_mentions: tweet.mention_entities,
+      urls: tweet.url_entities,
+    };
+  }
+  return legacyEntities;
+}
+
+function entitySourceFor(noteResult: unknown, tweet: Json, legacy: Json): unknown {
   const noteEntitySet = isObject(noteResult) ? noteResult.entity_set : undefined;
   if (isObject(noteEntitySet)) return noteEntitySet;
-  return isObject(legacy.entities) ? legacy.entities : undefined;
+  return tweetEntitiesFor(tweet, legacy);
 }
 
 /**
@@ -158,6 +187,15 @@ function parseAuthor(tweet: Json): AuthorInfo {
     str(legacy.profile_image_url) ||
     '';
 
+  const verification = isObject(result?.verification) ? result.verification : undefined;
+  // On `api.x.com/graphql/` (`x-web`), every user carries
+  // `verification: { is_blue_verified: false }` even when unverified.
+  const verified = verification
+    ? typeof verification.is_blue_verified === 'boolean'
+      ? verification.is_blue_verified || Boolean(str(verification.verified_type))
+      : Boolean(verification.verified) || Object.keys(verification).length > 0
+    : Boolean(result?.is_blue_verified);
+
   return {
     name,
     handle: handle ? (handle.startsWith('@') ? handle : `@${handle}`) : '',
@@ -167,7 +205,7 @@ function parseAuthor(tweet: Json): AuthorInfo {
     // from a payload showed a 48px avatar stretched over its recess -- on the
     // sheet and in the exported PNG. One rule, both channels.
     avatarUrl: upgradeAvatarUrl(rawAvatarUrl),
-    verified: isObject(result?.verification) || Boolean(result?.is_blue_verified),
+    verified,
   };
 }
 
@@ -178,8 +216,11 @@ function unwrapUser(value: unknown): Json | null {
   return value;
 }
 
-/** Parses X's `Mon Dec 22 19:38:26 +0000 2025` timestamp into ISO form. */
+/** Parses X's `Mon Dec 22 19:38:26 +0000 2025` string or `created_at_ms` epoch into ISO form. */
 function parseXDate(value: unknown): string {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return new Date(value).toISOString();
+  }
   const raw = str(value);
   if (!raw) return '';
   const parsed = new Date(raw);
@@ -187,16 +228,22 @@ function parseXDate(value: unknown): string {
   return parsed.toISOString();
 }
 
+function tweetTimestamp(tweet: Json, legacy: Json): string {
+  const details = isObject(tweet.details) ? tweet.details : undefined;
+  return parseXDate(legacy.created_at) || parseXDate(details?.created_at_ms);
+}
+
 function parseStats(tweet: Json): TweetStats | undefined {
   const legacy = isObject(tweet.legacy) ? tweet.legacy : {};
-  // `views.count` is a preformatted string (e.g. "377K") while the legacy
-  // counters are numbers, so the two shapes are handled separately.
+  const counts = isObject(tweet.counts) ? tweet.counts : {};
+  // `views.count` is a preformatted string (e.g. "377K") while the legacy /
+  // `counts` fields are numbers, so the two shapes are handled separately.
   const views = isObject(tweet.views) ? tweet.views.count : undefined;
   const entries: Array<[keyof TweetStats, unknown]> = [
-    ['replies', legacy.reply_count],
-    ['reposts', legacy.retweet_count],
-    ['likes', legacy.favorite_count],
-    ['bookmarks', legacy.bookmark_count],
+    ['replies', legacy.reply_count ?? counts.reply_count],
+    ['reposts', legacy.retweet_count ?? counts.retweet_count],
+    ['likes', legacy.favorite_count ?? counts.favorite_count],
+    ['bookmarks', legacy.bookmark_count ?? counts.bookmark_count],
   ];
   const out: TweetStats = {};
   let hasAny = false;
@@ -364,8 +411,18 @@ function parseCardMedia(card: unknown): MediaItem | undefined {
 function parseMedia(tweet: Json, hasArticle = false): MediaItem[] | undefined {
   const legacy = isObject(tweet.legacy) ? tweet.legacy : {};
   const extended = isObject(legacy.extended_entities) ? legacy.extended_entities.media : undefined;
+  // `api.x.com/graphql/` (`x-web`) puts full `ApiMediaEntity` objects under
+  // `media_entities2` while leaving `legacy.entities.media` as bare `{ expanded_url }`
+  // stubs, so `media_entities2` must take precedence over `legacy.entities.media`.
+  const xWebMedia = Array.isArray(tweet.media_entities2) ? tweet.media_entities2 : undefined;
   const basic = isObject(legacy.entities) ? legacy.entities.media : undefined;
-  const list = Array.isArray(extended) ? extended : (Array.isArray(basic) ? basic : []);
+  const list = Array.isArray(extended)
+    ? extended
+    : xWebMedia && xWebMedia.length > 0
+      ? xWebMedia
+      : Array.isArray(basic)
+        ? basic
+        : [];
 
   const items: MediaItem[] = [];
   for (const entry of list.slice(0, MAX_MEDIA_PER_POST)) {
@@ -466,12 +523,13 @@ function parseQuote(tweet: Json, depth: number = 1): QuoteTweetData | undefined 
   }
   const inner = quoted.tweet;
   const legacy = isObject(inner.legacy) ? inner.legacy : {};
-  const quoteText = displayedText(legacy) || '';
+  const details = isObject(inner.details) ? inner.details : undefined;
+  const quoteText = displayedText(legacy) || (details ? displayedText(details) : undefined) || '';
   return {
     author: parseAuthor(inner),
     text: quoteText,
-    richTokens: parseRichTokens(quoteText, isObject(legacy.entities) ? legacy.entities : undefined),
-    timestamp: parseXDate(legacy.created_at),
+    richTokens: parseRichTokens(quoteText, tweetEntitiesFor(inner, legacy)),
+    timestamp: tweetTimestamp(inner, legacy),
     media: parseMedia(inner),
     url: inner.rest_id
       ? `https://x.com/${parseAuthor(inner).handle.replace(/^@/, '')}/status/${inner.rest_id}`
@@ -556,9 +614,10 @@ function parseBody(
 ): { text: string; richTokens: RichToken[] | undefined; article: ArticleData | undefined } {
   const noteTweet = isObject(tweet.note_tweet) ? tweet.note_tweet.note_tweet_results : undefined;
   const noteResult = isObject(noteTweet) ? noteTweet.result : undefined;
-  const entitySource = entitySourceFor(noteResult, legacy);
+  const entitySource = entitySourceFor(noteResult, tweet, legacy);
   const noteText = isObject(noteResult) ? str(noteResult.text) : undefined;
-  const rawText = noteText || displayedText(legacy) || fallbackText;
+  const details = isObject(tweet.details) ? tweet.details : undefined;
+  const rawText = noteText || displayedText(legacy) || (details ? displayedText(details) : undefined) || fallbackText;
 
   // Only a post that carries an article ends with the appended link to it; a
   // tweet merely ending with a link to someone else's article keeps that link.
@@ -579,7 +638,9 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
   const nested = isObject(entry.item) ? entry.item : undefined;
   const itemContent =
     (content && isObject(content.itemContent) ? content.itemContent : undefined) ??
-    (nested && isObject(nested.itemContent) ? nested.itemContent : undefined);
+    (content && isObject(content.content) ? content.content : undefined) ??
+    (nested && isObject(nested.itemContent) ? nested.itemContent : undefined) ??
+    (nested && isObject(nested.content) ? nested.content : undefined);
   if (!isObject(itemContent)) return null;
 
   const tweetResults = itemContent.tweet_results;
@@ -598,7 +659,7 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
     author: parseAuthor(tweet),
     text,
     richTokens,
-    timestamp: parseXDate(legacy.created_at),
+    timestamp: tweetTimestamp(tweet, legacy),
     stats: parseStats(tweet),
     media: parseMedia(tweet, Boolean(article)),
     quotePost: parseQuote(tweet),
@@ -637,6 +698,19 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
     data.retweetedBy = reposter || undefined;
   }
 
+  // A Tweet object carrying neither author identity nor any own content
+  // (body, media, article, community note) is a hollow shell -- what a schema
+  // shift looks like when `rest_id` survives while `core`/`legacy` move.
+  // Returning it would short-circuit `resolver.ts` and render a blank card
+  // instead of falling back to the DOM channel.
+  const hasAuthor = Boolean(data.author.name || data.author.handle);
+  const hasOwnContent = Boolean(
+    data.text || (data.media && data.media.length > 0) || data.article || data.communityNote
+  );
+  if (!hasAuthor && !hasOwnContent) {
+    return null;
+  }
+
   return data;
 }
 
@@ -659,12 +733,15 @@ function collectTweets(instructions: unknown): TweetData[] {
     const entries = Array.isArray(instruction.entries) ? instruction.entries : [];
     for (const entry of entries) {
       if (!isObject(entry)) continue;
-      const entryId = str(entry.entryId) || '';
-      const entryType = str(entry.entryType) || '';
+      const entryId = str(entry.entryId) || str(entry.entry_id) || '';
+      const entryContent = isObject(entry.content) ? entry.content : undefined;
+      const entryType = str(entry.entryType) || str(entryContent?.__typename) || '';
       // Paging cursors are not tweets.
-      if (entryId.includes('-cursor-')) continue;
+      if (entryId.includes('-cursor-') || entryId.startsWith('cursor-')) continue;
 
-      const sortIndex = typeof entry.sortIndex === 'string' ? Number(entry.sortIndex) : 0;
+      const rawSort = entry.sortIndex ?? entry.sort_index;
+      const sortIndex =
+        typeof rawSort === 'string' || typeof rawSort === 'number' ? Number(rawSort) : 0;
 
       if (entryType === 'TimelineTimelineModule' || entryId.startsWith('conversationthread-')) {
         // X puts a module's posts on the entry itself (`entry.items`); only
@@ -820,9 +897,13 @@ export function parseTweetDetailResponse(
     targetTweetIndex = found;
   }
 
-  const isPureSingleAuthor = tweets.every(
-    (t) => t.author.handle.toLowerCase() === tweets[0].author.handle.toLowerCase()
-  );
+  // An empty handle is an unknown author, not a shared one: treating "" === ""
+  // as a match would classify an entire multi-author conversation as a single
+  // author's thread.
+  const firstHandle = tweets[0].author.handle.trim().toLowerCase();
+  const isPureSingleAuthor =
+    Boolean(firstHandle) &&
+    tweets.every((t) => t.author.handle.trim().toLowerCase() === firstHandle);
 
   let scopedTweets = tweets;
   if (targetTweetId && !isPureSingleAuthor) {
@@ -856,13 +937,16 @@ export function parseTweetDetailResponse(
       ancestors.unshift(tweets[0]);
     }
 
+    const targetHandle = targetTweet.author.handle.trim().toLowerCase();
     const sameAuthorSuccessors: TweetData[] = [];
-    for (let i = targetTweetIndex + 1; i < tweets.length; i++) {
-      const nextTweet = tweets[i];
-      if (nextTweet.author.handle.toLowerCase() !== targetTweet.author.handle.toLowerCase()) {
-        break;
+    if (targetHandle) {
+      for (let i = targetTweetIndex + 1; i < tweets.length; i++) {
+        const nextTweet = tweets[i];
+        if (nextTweet.author.handle.trim().toLowerCase() !== targetHandle) {
+          break;
+        }
+        sameAuthorSuccessors.push(nextTweet);
       }
-      sameAuthorSuccessors.push(nextTweet);
     }
 
     if (ancestors.length > 0 || sameAuthorSuccessors.length > 0) {
@@ -935,14 +1019,18 @@ export function parseReplyLinkage(body: string): Map<string, ReplyLink> {
 
     const tweet = node as Json;
     const legacy = isObject(tweet.legacy) ? tweet.legacy : undefined;
-    // A post object carries `full_text`; a user object's `legacy` (X still ships
-    // one, see the avatar note in the parser above) does not, and indexing those
-    // would spend the budget on entries that can never prove a thread.
-    if (legacy && typeof legacy.full_text === 'string') {
-      const id = str(tweet.rest_id) || str(legacy.id_str);
+    const details = isObject(tweet.details) ? tweet.details : undefined;
+    // A post object carries `full_text` (under `legacy` on responsive-web or
+    // `details` on `api.x.com/graphql/`); a user object does not.
+    const hasPostText =
+      (legacy && typeof legacy.full_text === 'string') ||
+      (details && typeof details.full_text === 'string');
+    if (hasPostText) {
+      const id = str(tweet.rest_id) || str(legacy?.id_str);
       if (id) {
         found.set(id, {
-          inReplyToId: str(legacy.in_reply_to_status_id_str),
+          inReplyToId:
+            str(legacy?.in_reply_to_status_id_str) || str(details?.in_reply_to_status_id_str),
         });
       }
     }

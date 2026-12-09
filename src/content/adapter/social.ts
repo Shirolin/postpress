@@ -10,9 +10,43 @@
  * it, and `thread.ts` already depends on `extractor.ts`.
  */
 
+import { EMBEDDED_TWEET_FRAME, isXWebRepostWrapper } from './ownership.ts';
+
 /** True when the element sits inside a quoted post. */
 export function isInsideQuote(el: Element): boolean {
-  return Boolean(el.closest('div[data-testid="quoteTweet"]'));
+  return Boolean(el.closest(`div[data-testid="quoteTweet"], ${EMBEDDED_TWEET_FRAME}`));
+}
+
+/**
+ * Returns the `x-web` repost banner row (`svg[data-icon="icon-repost-fill"]`)
+ * for either a repost wrapper `<article>` or its inner reposted `<article>`.
+ */
+function findXWebRepostHeader(article: Element): Element | null {
+  if (!article) return null;
+  const wrapper = isXWebRepostWrapper(article)
+    ? article
+    : isXWebRepostWrapper(article.parentElement)
+      ? article.parentElement
+      : null;
+  if (!wrapper) return null;
+  return (
+    Array.from(wrapper.children || []).find(
+      (c) =>
+        (c.tagName || '').toUpperCase() !== 'ARTICLE' &&
+        Boolean(c.querySelector('svg[data-icon="icon-repost-fill"]'))
+    ) || null
+  );
+}
+
+/**
+ * True when an `x-web` article carries a top-level pinned banner
+ * (`svg[data-icon="icon-pin-fill"]`, outside any embedded quote frame).
+ */
+function hasXWebPinnedHeader(article: Element): boolean {
+  if (!article) return false;
+  const icon = article.querySelector('svg[data-icon="icon-pin-fill"]');
+  if (!icon) return false;
+  return !isInsideQuote(icon);
 }
 
 /**
@@ -80,17 +114,30 @@ export function getSocialContextHandles(article: Element): string[] {
  */
 export function getRetweetedBy(article: Element): string | null {
   const social = getSocialContext(article);
-  if (!social) return null;
+  if (social) {
+    // A reply target is not a reposter. Checked first because both name an
+    // account, and the notice's own structure says which one this is.
+    if (noticeKind(social) === 'reply') return null;
 
-  // A reply target is not a reposter. Checked first because both name an
-  // account, and the notice's own structure says which one this is.
-  if (noticeKind(social) === 'reply') return null;
+    const authorHandle = getArticleAuthorHandle(article);
+    for (const handle of getSocialContextHandles(article)) {
+      // The reposting account is a third party; a reply target may be anyone.
+      if (authorHandle && handle === authorHandle) continue;
+      return `@${handle}`;
+    }
+    return null;
+  }
 
-  const authorHandle = getArticleAuthorHandle(article);
-  for (const handle of getSocialContextHandles(article)) {
-    // The reposting account is a third party; a reply target may be anyone.
-    if (authorHandle && handle === authorHandle) continue;
-    return `@${handle}`;
+  // `x-web` repost wrapper carries `<svg data-icon="icon-repost-fill">` beside
+  // the reposter's profile link `<a href="/reposter">…</a>`. Measured 2026-12-09.
+  const repostHeader = findXWebRepostHeader(article);
+  if (repostHeader) {
+    const link = repostHeader.querySelector('a[href^="/"]');
+    const href = link?.getAttribute('href') || '';
+    if (href && !href.includes('/status/') && !href.includes('/i/')) {
+      const handle = href.replace(/^\/+/, '').split('/')[0].toLowerCase();
+      if (handle && !handle.startsWith('#')) return `@${handle}`;
+    }
   }
   return null;
 }
@@ -187,7 +234,11 @@ const REPLY_NOTICE = /replying to|replied to|回复|返信先|répondre a|respon
 /** Classifies the entry for diagnostic reporting. */
 export function classifySocial(article: Element): 'retweet' | 'reply' | 'pinned' | 'none' {
   const social = getSocialContext(article);
-  if (!social) return 'none';
+  if (!social) {
+    if (findXWebRepostHeader(article)) return 'retweet';
+    if (hasXWebPinnedHeader(article)) return 'pinned';
+    return 'none';
+  }
   // Read from the notice's structure, not its wording: a repost notice is the
   // reposter's own link, a reply notice holds its target as a link inside it,
   // and a pinned notice names no account. See `noticeKind`.
