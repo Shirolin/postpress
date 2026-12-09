@@ -3,6 +3,20 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.0] - 2026-12-09
+
+### 新增
+
+- **支持 PNG / JPEG / WebP 多格式导出与质量档位**：导出设置面板新增格式选择（默认 PNG，可选 JPEG、WebP）与有损格式画质档位（标准/高/最高）。剪贴板复制保持写入 PNG；下载按所选格式输出并同步文件扩展名，JPEG 自动铺白底并切换对应提示，光栅化后校验真实文件头签名。
+- **14 种语言静态官网与 SEO 元数据**：新增 `dev/build-site-i18n.mjs` 生成器与 14 个语种的本地化页面、站点地图及 FAQ/截图说明。
+
+### 修复
+
+- **全面兼容 X 登录态新版 `x-web` 客户端与 `api.x.com/graphql/`（保留旧版 `responsive-web` 优先兼容）**：
+  - DOM 提取与按钮注入适配无 `data-testid` / 无 `<time>` 结构：覆盖页头身份与认证徽标、Grok 自动翻译后省略 `lang` 的正文与翻译提示行、内联「显示更多」截断、多图与 10 图轮播（`a[data-engagement-action="media"]`）、外链 `card_img` 卡片、文章预览卡、引用推文（`[data-slot="embedded-tweet-frame"]` 与嵌套 `<article>` 引用媒体/时间戳修复）、不可用引用、外包双层 `<article>` 转发、置顶帖、`x-web` 社区笔记（`/i/birdwatch/` 覆盖卡片），并排除详情页内嵌 `<form>` 回复框。
+  - GraphQL 拦截与解析兼容 `https://api.x.com/graphql/<queryId>/<Op>`（`fetch`），支持 `details`、`counts`、`media_entities2`、snake_case 时间线条目与准确的 `verification.is_blue_verified` 判断，并新增早于 `document_idle` 的 16 条载荷有界回放缓冲。
+- **防御性加固**：阻止空句柄在串连接与 GraphQL 归因中误合并、过滤无身份且无内容的空壳 GraphQL 推文以正确回退 DOM 通道，并修复不可用引用卡片文字折行裁切。
+
 ## [1.3.1] - 2026-11-21
 
 ### 修复
