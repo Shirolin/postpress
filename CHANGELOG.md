@@ -3,6 +3,12 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.1] - 2026-12-10
+
+### 修复
+
+- **推文串正文末尾的 emoji 不再变成 `�`**：X 的 `display_text_range` 按 Unicode code point 计数，GraphQL 通道却按 UTF-16 单元截断正文。正文以 emoji 结尾时（实测 `"Thank you 😉"`：126 code point / 127 单元，范围 `[0, 126]`），旧逻辑正好切在代理项中间，卡片画出孤立高代理项的替换字符。单条截取走 DOM 通道不受影响，所以只有串模式、只有句尾 emoji 会坏。现在按 code point 切分，新增 `gql.26` 用例锁住。
+
 ## [1.4.0] - 2026-12-09
 
 ### 新增
