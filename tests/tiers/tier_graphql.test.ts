@@ -31,6 +31,7 @@ import {
   TWEET_DETAIL_CARD_JSON,
   TWEET_DETAIL_NESTED_QUOTE_JSON,
   TWEET_DETAIL_COMMUNITY_NOTE_JSON,
+  TWEET_RESULT_EMOJI_RANGE_JSON,
 } from '../fixtures/graphql.ts';
 
 const { test, run } = createSuite();
@@ -1099,6 +1100,13 @@ test('gql.39: parses api.x.com/graphql (x-web) details, counts, media_entities2,
     '2130461112986738000',
     'parseReplyLinkage must read reply linkage from x-web details.full_text tweets'
   );
+});
+
+test('gql.26: a range counted in code points keeps a trailing emoji whole', () => {
+  const parsed = parseTweetDetailResponse(TWEET_RESULT_EMOJI_RANGE_JSON, 'TweetResultByRestId', 'q1');
+  const text = parsed.thread?.tweets[0]?.text;
+  assert.equal(text, 'Thank you 😉',
+    'a range end stated in code points must not slice the emoji\'s surrogate pair');
 });
 
 export function runTierGraphQL() {
