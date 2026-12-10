@@ -582,6 +582,12 @@ function stripTrailingArticleEntity(text: string, entityContainer: unknown): str
  * renders a reply's leading mentions in the DOM too, so keeping them here is
  * what makes the two channels agree. A missing range means no trim, and a
  * trailing space inside the range is dropped the way the DOM channel trims it.
+ *
+ * The range is counted in Unicode code points, not UTF-16 code units: measured
+ * 2026-12-10, a body ending in an emoji reported `[0, 126]` for a `full_text`
+ * that is 126 code points but 127 units long. Slicing the raw string at 126 cut
+ * the surrogate pair in half, and the card drew the lone half as `�`. Every
+ * astral character has to be kept whole, so the slice happens on code points.
  */
 function displayedText(legacy: Json): string | undefined {
   const fullText = str(legacy.full_text);
@@ -590,8 +596,10 @@ function displayedText(legacy: Json): string | undefined {
   const range = legacy.display_text_range;
   if (!Array.isArray(range) || typeof range[1] !== 'number') return fullText;
   const end = range[1];
-  if (!(end > 0) || end >= fullText.length) return fullText;
-  return fullText.slice(0, end).trimEnd();
+  if (!(end > 0)) return fullText;
+  const points = Array.from(fullText);
+  if (end >= points.length) return fullText;
+  return points.slice(0, end).join('').trimEnd();
 }
 
 /**

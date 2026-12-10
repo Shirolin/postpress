@@ -742,6 +742,36 @@ export const TWEET_RESULT_BY_REST_ID_JSON = JSON.stringify({
 });
 
 /**
+ * A body ending in an emoji, where `display_text_range` is counted in code
+ * points. Measured 2026-12-10 on `2130885483890721241`: the real body is 126
+ * code points / 127 UTF-16 units and the range ends at 126. Slicing the raw
+ * string at 126 cut the surrogate pair in half and the card drew `�`.
+ */
+export const TWEET_RESULT_EMOJI_RANGE_JSON = JSON.stringify({
+  data: {
+    tweet: {
+      result: {
+        __typename: 'Tweet',
+        rest_id: '2130885483890721241',
+        core: {
+          user_results: {
+            result: {
+              legacy: { screen_name: 'lll63llI', name: '63' },
+              profile_image_url_https: 'https://pbs.twimg.com/profile_images/1/63.jpg'
+            }
+          }
+        },
+        legacy: {
+          full_text: 'Thank you 😉',
+          display_text_range: [0, 11],
+          created_at: 'Wed Dec 10 04:41:03 +0000 2026'
+        }
+      }
+    }
+  }
+});
+
+/**
  * A post whose body carries entities. The offsets are real, so the parser's
  * index walking and URL display rewriting can be pinned.
  *
