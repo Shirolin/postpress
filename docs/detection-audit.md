@@ -60,6 +60,12 @@
   （3）转发由外层 `<article>`（含 `svg[data-icon="icon-repost-fill"]`）直接包裹内层被转发 `<article>`，置顶为
   `svg[data-icon="icon-pin-fill"]`，社区笔记改为 `<a href="/i/birdwatch/n/...">` 覆盖层与其紧邻内容包装 `<div>`。详见
   `docs/observed-dom-2026-12-09-x-web.md`，夹具见 `tests/fixtures/x-web.ts`。
+- **x-web 的「引用里的引用」是另一层容器** —— **2026-12-12 实测**：外层引用仍是
+  `[data-slot="embedded-tweet-frame"]`（`role=link` + `data-href`），但它所引用的帖子在该客户端里是
+  `div[role="link"][data-href*="/status/"]`，**没有 `data-slot`**，也没有 `nestedQuotePreview`；
+  该层作者的 `@handle` 是纯文本 `span[dir="ltr"]`，没有 profile 链接。`findQuoteContainer` 的 1d 分支
+  与 `extractAuthorFrom` 的纯文本 handle 回退按此定位。夹具 `tests/fixtures/x-web-nested-quote.ts`，
+  锁在 `tier2` 2.85c。
 - **串的判据在 API，不在 DOM** —— **2026-10-10 实测**：X 自己的「这是同一串的下一节」条件是
   `legacy.in_reply_to_status_id_str === 上一条的 id_str`（同时 `in_reply_to_screen_name` 等于上一条作者，
   所以「同作者」是它的推论而不是独立条件），`conversation_id_str` 把整串绑在一起。

@@ -36,6 +36,7 @@ import { threadSession } from '../../src/content/threadSession.ts';
 import { QUOTE_TWEET_HTML } from '../fixtures/quote-tweet.ts';
 import { NESTED_QUOTE_PREVIEW_HTML } from '../fixtures/nested-quote-preview.ts';
 import { NESTED_QUOTE_VIDEO_HTML } from '../fixtures/nested-quote-video.ts';
+import { X_WEB_NESTED_QUOTE_HTML } from '../fixtures/x-web-nested-quote.ts';
 import { SINGLE_TWEET_HTML } from '../fixtures/single-tweet.ts';
 import { RETWEET_HTML } from '../fixtures/retweet.ts';
 import { PINNED_HTML } from '../fixtures/pinned.ts';
@@ -923,6 +924,53 @@ test('Tier 2.39b: the structural article fallbacks are reachable, not merely spe
       wrappedArticle.getAttribute('data-post-to-card-injected'),
       'true',
       'and through the `cellInnerDiv article` member'
+    );
+  });
+});
+
+test('Tier 2.39c: a re-rendered action bar gets its trigger back', async () => {
+  // The reported bug (2026-12-12, x-web status page). X re-renders the action
+  // row after the trigger was injected; the button leaves with the old node,
+  // while the tweet's `data-post-to-card-injected` marker stays. The guard
+  // trusted the marker, so the fresh row was skipped and the button never
+  // returned. Deduplication must read the live trigger, not the stale marker.
+  await withInjectionEnv(async ({ doc }) => {
+    const article = createDomElement(`
+      <article data-testid="tweet">
+        <div role="group"><button aria-label="Reply">1</button></div>
+      </article>
+    `);
+    doc.body.appendChild(article);
+
+    const firstBar = article.querySelector('div[role="group"]') as unknown as Element;
+    assert.equal(injectIntoActionBar(firstBar, () => {}), true);
+
+    // X replaces the row wholesale, as its hydration does.
+    firstBar.remove();
+    const secondBar = createDomElement(
+      '<div role="group"><button aria-label="Reply">2</button></div>'
+    );
+    article.appendChild(secondBar);
+    assert.equal(
+      article.getAttribute('data-post-to-card-injected'),
+      'true',
+      'the marker outlives the row it was set for'
+    );
+    assert.equal(
+      article.querySelector('[data-post-to-card-btn="true"]'),
+      null,
+      'and there is no trigger left under it'
+    );
+
+    assert.equal(
+      injectIntoActionBar(secondBar as unknown as Element, () => {}),
+      true,
+      'the fresh row must be injected despite the stale marker'
+    );
+    assert.equal(
+      article.querySelectorAll('[data-post-to-card-btn="true"]').length,
+      1,
+      'exactly one trigger, on the row that is actually in the page'
     );
   });
 });
@@ -2632,6 +2680,33 @@ test('Tier 2.85b: one answer says who owns what, and the passes read it', () => 
   // excluded by the marker check, the unmarked one by the resolved-container
   // check, and the two disagreed about the same element.
   assert.equal(ownerOf(ownership.quoteBox!, ownership).post, 'quote');
+});
+
+test('Tier 2.85c: x-web’s quote of a quote is a slotless data-href frame', () => {
+  // Collected 2026-12-12 from the logged-in x-web client. The outermost quote
+  // is `[data-slot="embedded-tweet-frame"]`, but the post it carries is only
+  // `role="link"` + `data-href`, with no slot — and its handle is plain text
+  // rather than a profile anchor. Every older branch dropped that level, so the
+  // card printed the chain only as deep as the first quote.
+  const data = extractTweetData(createDomElement(X_WEB_NESTED_QUOTE_HTML));
+
+  assert.equal(data?.author.handle, '@Timon' + '_spirit');
+
+  const outer = data?.quotePost;
+  assert.ok(outer, 'the outermost quote is found');
+  assert.equal(outer.author.handle, '@elonmusk');
+  assert.equal(outer.text, 'Wow');
+  assert.equal(outer.url, 'https://x.com/elonmusk/status/2131088514662240600');
+
+  const inner = outer.quotePost;
+  assert.ok(inner, 'the quote the quote carries is its own level');
+  assert.equal(inner.author.handle, '@grok');
+  assert.equal(inner.author.name, 'Grok', 'the plain-text handle still yields its display name');
+  assert.equal(inner.author.verified, true);
+  assert.match(inner.text, /^是的，核心说法经得起核实。/);
+  assert.equal(inner.timestamp, '12月11日');
+  assert.equal(inner.url, 'https://x.com/grok/status/2131087640606711947');
+  assert.equal(outer.text, 'Wow', 'the deeper body never becomes the outer quote’s');
 });
 
 test('Tier 2.86: the nested-preview fixture’s markup is balanced', () => {
