@@ -150,6 +150,78 @@ function findXWebHandleLink(
   return null;
 }
 
+/**
+ * Locates the author's `@handle` on the slotless `x-web` quote shape, where the
+ * handle is plain text rather than an anchor.
+ *
+ * The post a quoted post carries is drawn as a rail preview, and its header
+ * carries no profile links at all — only the post's own status link. Measured
+ * 2026-12-12 on the logged-in `x-web` client, where `findXWebHandleLink`
+ * answered null and the whole deeper level lost its identity with it.
+ */
+function findXWebHandleText(
+  scope: Element,
+  accept?: (el: Element) => boolean
+): Element | null {
+  const candidates = Array.from(scope.querySelectorAll('[dir="ltr"]'));
+  return (
+    candidates.find((el) => {
+      if (isInsideReplyComposer(el)) return false;
+      if (isInsideXWebBodyOrActionBar(el)) return false;
+      if (el.closest?.('a[href]')) return false;
+      if (accept && !accept(el)) return false;
+      return /^@[A-Za-z0-9_]+$/.test((el.textContent || '').trim());
+    }) || null
+  );
+}
+
+/**
+ * The display name beside a plain-text `@handle` on `x-web`.
+ *
+ * Anchored on the author's avatar: the row that holds it also holds the name,
+ * the verified icon, the handle and the timestamp, while the translate notice
+ * and the body sit outside it. The first text in that row which is neither the
+ * handle nor a status link's text is the name.
+ */
+function findXWebDisplayName(handleText: Element, scope: Element): string {
+  const handle = (handleText.textContent || '').trim();
+  let row: Element | null = handleText.parentElement;
+  while (row && row !== scope && !row.querySelector('img[src*="profile_images"]')) {
+    row = row.parentElement;
+  }
+  if (!row || row === scope) return '';
+
+  // A verified name sits immediately before the badge's own container, and an
+  // affiliation badge may sit inside that container with a profile picture
+  // whose alt belongs to the organization, not the name. Walking out from the
+  // badge stops the name before it reaches that picture.
+  const verified = row.querySelector(
+    'svg[data-testid="icon-verified"], svg[aria-label*="Verified"], use[href*="icon-verified"]'
+  );
+  if (verified) {
+    let cur: Element | null = verified;
+    while (cur && cur.parentElement && cur.parentElement !== row) {
+      const prev = cur.previousElementSibling;
+      if (prev) {
+        const text = restoreUnicodeEmojis(prev).trim();
+        if (text && !text.startsWith('@') && !text.includes(handle)) return text;
+      }
+      cur = cur.parentElement;
+    }
+  }
+
+  const stack = Array.from(row.children || []).reverse();
+  while (stack.length > 0) {
+    const el = stack.pop()!;
+    stack.push(...Array.from(el.children || []).reverse());
+    if (el.closest?.('a[href*="/status/"]')) continue;
+    const text = restoreUnicodeEmojis(el).trim();
+    if (!text || text.startsWith('@') || text.includes(handle)) continue;
+    return text;
+  }
+  return '';
+}
+
 /** The article's reading surface inside a tweet, or null when there is none. */
 function findArticleReadView(article: Element): Element | null {
   if (!article) return null;
@@ -218,7 +290,10 @@ function extractAuthorFrom(
     // header `@handle` profile link and read the sibling same-profile display
     // name, avatar, and verified icon.
     const handleLink = findXWebHandleLink(scope, accept);
-    if (!handleLink) {
+    // The slotless quote-of-a-quote shape draws the handle as plain text, so
+    // there is no profile link to anchor on; read the name beside it instead.
+    const handleText = handleLink ? null : findXWebHandleText(scope, accept);
+    if (!handleLink && !handleText) {
       return {
         name: '',
         handle: '',
@@ -227,30 +302,35 @@ function extractAuthorFrom(
       };
     }
 
-    const handle = (handleLink.textContent || '').trim();
-    const profilePath = (handleLink.getAttribute('href') || '').toLowerCase().replace(/\/+$/, '');
-    const sameProfileLinks = Array.from(scope.querySelectorAll('a[href^="/"]')).filter((link) => {
-      if (isInsideReplyComposer(link)) return false;
-      if (isInsideXWebBodyOrActionBar(link)) return false;
-      if (accept && !accept(link)) return false;
-      return (link.getAttribute('href') || '').toLowerCase().replace(/\/+$/, '') === profilePath;
-    });
+    const handle = ((handleLink || handleText)!.textContent || '').trim();
 
     let name = '';
-    for (const link of sameProfileLinks) {
-      const candidateText = restoreUnicodeEmojis(link).trim();
-      if (candidateText && !candidateText.startsWith('@')) {
-        name = candidateText;
-        break;
-      }
-    }
+    if (handleLink) {
+      const profilePath = (handleLink.getAttribute('href') || '').toLowerCase().replace(/\/+$/, '');
+      const sameProfileLinks = Array.from(scope.querySelectorAll('a[href^="/"]')).filter((link) => {
+        if (isInsideReplyComposer(link)) return false;
+        if (isInsideXWebBodyOrActionBar(link)) return false;
+        if (accept && !accept(link)) return false;
+        return (link.getAttribute('href') || '').toLowerCase().replace(/\/+$/, '') === profilePath;
+      });
 
-    for (const link of sameProfileLinks) {
-      const img = link.querySelector('img[src*="profile_images"]');
-      if (img) {
-        avatarUrl = upgradeAvatarUrl(img.getAttribute('src') || '');
-        break;
+      for (const link of sameProfileLinks) {
+        const candidateText = restoreUnicodeEmojis(link).trim();
+        if (candidateText && !candidateText.startsWith('@')) {
+          name = candidateText;
+          break;
+        }
       }
+
+      for (const link of sameProfileLinks) {
+        const img = link.querySelector('img[src*="profile_images"]');
+        if (img) {
+          avatarUrl = upgradeAvatarUrl(img.getAttribute('src') || '');
+          break;
+        }
+      }
+    } else if (handleText) {
+      name = findXWebDisplayName(handleText, scope);
     }
 
     const verifiedEl = Array.from(

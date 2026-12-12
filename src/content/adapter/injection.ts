@@ -506,21 +506,20 @@ export function injectIntoActionBar(
 
   const article = actionBar.closest(TWEET_ARTICLE_SELECTOR);
 
-  // Deduplication guard, checked on the container and on its tweet.
+  // Deduplication is decided by the trigger that is actually in the page, not
+  // by the markers alone. X re-renders the action row after the trigger was
+  // injected — its hydration replaces the row and takes the button with it —
+  // while both markers stay behind. Trusting a marker then skipped the fresh
+  // row forever, which is how the button vanished from the x-web status page
+  // (2026-12-12). A marker with no trigger under it is stale and is dropped.
   if (
-    actionBar.getAttribute('data-post-to-card-injected') === 'true' ||
-    actionBar.querySelector(TRIGGER_BUTTON_SELECTOR)
+    actionBar.querySelector(TRIGGER_BUTTON_SELECTOR) ||
+    (article && article.querySelector(TRIGGER_BUTTON_SELECTOR))
   ) {
     return false;
   }
-  if (article) {
-    if (
-      article.getAttribute('data-post-to-card-injected') === 'true' ||
-      article.querySelector(TRIGGER_BUTTON_SELECTOR)
-    ) {
-      return false;
-    }
-  }
+  actionBar.removeAttribute('data-post-to-card-injected');
+  article?.removeAttribute('data-post-to-card-injected');
 
   actionBar.setAttribute('data-post-to-card-injected', 'true');
   if (article) article.setAttribute('data-post-to-card-injected', 'true');
