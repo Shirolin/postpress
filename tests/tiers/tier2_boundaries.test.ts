@@ -930,25 +930,25 @@ test('Tier 2.39b: the structural article fallbacks are reachable, not merely spe
 
 test('Tier 2.39c: a re-rendered action bar gets its trigger back', async () => {
   // The reported bug (2026-12-12, x-web status page). X re-renders the action
-  // row after the trigger was injected; the button leaves with the old node,
-  // while the tweet's `data-post-to-card-injected` marker stays. The guard
-  // trusted the marker, so the fresh row was skipped and the button never
-  // returned. Deduplication must read the live trigger, not the stale marker.
+  // row after the trigger was injected; the button leaves with the old node
+  // (or is wiped in place during reconciliation), while the stale
+  // `data-post-to-card-injected` markers stay behind. Both `injectAll` and
+  // `injectIntoActionBar` must decide by the live trigger, not the markers.
   await withInjectionEnv(async ({ doc }) => {
     const article = createDomElement(`
       <article data-testid="tweet">
-        <div role="group"><button aria-label="Reply">1</button></div>
+        <div role="group"><button data-testid="reply" aria-label="Reply">1</button></div>
       </article>
     `);
     doc.body.appendChild(article);
 
-    const firstBar = article.querySelector('div[role="group"]') as unknown as Element;
-    assert.equal(injectIntoActionBar(firstBar, () => {}), true);
+    assert.equal(injectAll(() => {}), 1);
 
-    // X replaces the row wholesale, as its hydration does.
+    // Case 1: X replaces the row wholesale, leaving the article marker behind.
+    const firstBar = article.querySelector('div[role="group"]')!;
     firstBar.remove();
     const secondBar = createDomElement(
-      '<div role="group"><button aria-label="Reply">2</button></div>'
+      '<div role="group"><button data-testid="reply" aria-label="Reply">2</button></div>'
     );
     article.appendChild(secondBar);
     assert.equal(
@@ -963,14 +963,34 @@ test('Tier 2.39c: a re-rendered action bar gets its trigger back', async () => {
     );
 
     assert.equal(
-      injectIntoActionBar(secondBar as unknown as Element, () => {}),
-      true,
-      'the fresh row must be injected despite the stale marker'
+      injectAll(() => {}),
+      1,
+      'the fresh row must be injected despite the stale article marker'
     );
     assert.equal(
       article.querySelectorAll('[data-post-to-card-btn="true"]').length,
       1,
       'exactly one trigger, on the row that is actually in the page'
+    );
+
+    // Case 2: React keeps the same row element (and its marker) but reconciles
+    // away our externally appended trigger wrapper.
+    const triggerWrapper = secondBar.querySelector('[data-post-to-card-wrapper="true"]')!;
+    triggerWrapper.remove();
+    assert.equal(
+      secondBar.getAttribute('data-post-to-card-injected'),
+      'true',
+      'the row keeps its own marker after its children are reconciled'
+    );
+    assert.equal(
+      injectAll(() => {}),
+      1,
+      'injectAll must still revisit the row when its trigger was wiped in place'
+    );
+    assert.equal(
+      article.querySelectorAll('[data-post-to-card-btn="true"]').length,
+      1,
+      'the trigger returns without duplicating'
     );
   });
 });

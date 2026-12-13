@@ -518,8 +518,6 @@ export function injectIntoActionBar(
   ) {
     return false;
   }
-  actionBar.removeAttribute('data-post-to-card-injected');
-  article?.removeAttribute('data-post-to-card-injected');
 
   actionBar.setAttribute('data-post-to-card-injected', 'true');
   if (article) article.setAttribute('data-post-to-card-injected', 'true');
@@ -576,10 +574,7 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
   //    `a, b div` parses as `a or (b div)`, which matched tweet *articles* and
   //    put the trigger on the post root, below the media, instead of in the
   //    action row. `withDescendant` is the one place that knows this.
-  const selector = withDescendant(
-    TWEET_ARTICLE_SELECTORS,
-    'div[role="group"]:not([data-post-to-card-injected="true"])'
-  );
+  const selector = withDescendant(TWEET_ARTICLE_SELECTORS, 'div[role="group"]');
   const actionBars = findActionBars(selector);
 
   let count = 0;
@@ -632,7 +627,7 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
     const articles = Array.from(document.querySelectorAll(TWEET_ARTICLE_SELECTOR));
 
     for (const article of articles) {
-      if (article.getAttribute('data-post-to-card-injected') === 'true') continue;
+      if (article.querySelector(TRIGGER_BUTTON_SELECTOR)) continue;
 
       // Locate the engagement row by the controls it contains, in either the
       // testid form or the labelled form seen when logged out.
