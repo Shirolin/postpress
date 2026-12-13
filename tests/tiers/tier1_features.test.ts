@@ -797,9 +797,9 @@ test('F7.2: a burst of mutations produces one scan, not one per mutation', async
   await withDomEnv(async ({ doc, countQueries }) => {
     const manager = initTwitterInjection(() => {});
     try {
-      // Only the stage-1 lookup carries this negation, so counting it counts
-      // scans.
-      const SELECTOR = 'div[role="group"]:not([data-post-to-card-injected="true"])';
+      // Only the stage-1 lookup queries this descendant pair, so counting it
+      // counts scans.
+      const SELECTOR = 'article[data-testid="tweet"] div[role="group"]';
       const before = countQueries(SELECTOR);
 
       // A virtual-scroll burst: ten posts appended in the same tick.

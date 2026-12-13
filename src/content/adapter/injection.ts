@@ -506,20 +506,17 @@ export function injectIntoActionBar(
 
   const article = actionBar.closest(TWEET_ARTICLE_SELECTOR);
 
-  // Deduplication guard, checked on the container and on its tweet.
+  // Deduplication is decided by the trigger that is actually in the page, not
+  // by the markers alone. X re-renders the action row after the trigger was
+  // injected — its hydration replaces the row and takes the button with it —
+  // while both markers stay behind. Trusting a marker then skipped the fresh
+  // row forever, which is how the button vanished from the x-web status page
+  // (2026-12-12). A marker with no trigger under it is stale and is dropped.
   if (
-    actionBar.getAttribute('data-post-to-card-injected') === 'true' ||
-    actionBar.querySelector(TRIGGER_BUTTON_SELECTOR)
+    actionBar.querySelector(TRIGGER_BUTTON_SELECTOR) ||
+    (article && article.querySelector(TRIGGER_BUTTON_SELECTOR))
   ) {
     return false;
-  }
-  if (article) {
-    if (
-      article.getAttribute('data-post-to-card-injected') === 'true' ||
-      article.querySelector(TRIGGER_BUTTON_SELECTOR)
-    ) {
-      return false;
-    }
   }
 
   actionBar.setAttribute('data-post-to-card-injected', 'true');
@@ -577,10 +574,7 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
   //    `a, b div` parses as `a or (b div)`, which matched tweet *articles* and
   //    put the trigger on the post root, below the media, instead of in the
   //    action row. `withDescendant` is the one place that knows this.
-  const selector = withDescendant(
-    TWEET_ARTICLE_SELECTORS,
-    'div[role="group"]:not([data-post-to-card-injected="true"])'
-  );
+  const selector = withDescendant(TWEET_ARTICLE_SELECTORS, 'div[role="group"]');
   const actionBars = findActionBars(selector);
 
   let count = 0;
@@ -633,7 +627,7 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
     const articles = Array.from(document.querySelectorAll(TWEET_ARTICLE_SELECTOR));
 
     for (const article of articles) {
-      if (article.getAttribute('data-post-to-card-injected') === 'true') continue;
+      if (article.querySelector(TRIGGER_BUTTON_SELECTOR)) continue;
 
       // Locate the engagement row by the controls it contains, in either the
       // testid form or the labelled form seen when logged out.

@@ -233,6 +233,20 @@ export function findQuoteContainer(article: Element, exclude?: Element | null): 
   );
   if (byEmbeddedFrame) return byEmbeddedFrame;
 
+  // 1d. XDS quote below the outermost one. There the outermost quote is the
+  //     `embedded-tweet-frame` above, but the post it quotes is the same
+  //     `role="link"` + `data-href` container without the slot, drawn as a
+  //     rail preview. Measured 2026-12-12 on the logged-in `x-web` client:
+  //     that level carries neither `quoteTweet` nor `nestedQuotePreview`, and
+  //     its body has no `tweetText`/`User-Name`, so every branch around this
+  //     one silently dropped it and the card printed only half the chain.
+  //     At the top level the frame above already answers; this branch is what
+  //     finds the level below it.
+  const byXWebQuoteLink = Array.from(
+    article.querySelectorAll('div[role="link"][data-href*="/status/"]')
+  ).find((candidate) => !isInsideArticleBody(candidate) && isNotSelf(candidate));
+  if (byXWebQuoteLink) return byXWebQuoteLink;
+
   // 2. Nested <article> — the quoted post rendered as its own article. The
   //    article's reading surface is a nested <article> as well, and a bare
   //    `querySelector('article')` matched it every time, turning a long-form
