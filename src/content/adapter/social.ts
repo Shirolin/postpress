@@ -196,25 +196,60 @@ export function getReplyingToHandle(article: Element): string | null {
     if (handles.length > 0) return `@${handles[0]}`;
   }
 
-  // Last-resort text match, confined to the social context so it cannot match
-  // the same word inside a quoted post or a quoted bio.
-  const scope: ParentNode = social || article;
-  const rawText = (social ? social.textContent : article.textContent) || '';
-  if (!REPLY_NOTICE.test(rawText)) {
-    return null;
-  }
+  // Last-resort text match, confined to the notice itself so it cannot match the
+  // same word inside a quoted post or a quoted bio. x-web has no
+  // `socialContext` container to anchor on, so the notice has to be located by
+  // its own wording first; searching the whole article instead answered with the
+  // *author's* byline, which is the first profile link in every post. Measured on
+  // a feed reply cell (2026-12-14): a reply to @dotey reported @timduan77, its own
+  // author, and a plain post reported its author too.
+  const scope: ParentNode | null = social || findReplyNotice(article);
+  if (!scope) return null;
 
   for (const link of Array.from(scope.querySelectorAll('a[href^="/"]:not([href*="/status/"])'))) {
     // The byline holds the author's own profile link, which is never a reply
     // target. Without this the fallback reported the author as the account being
     // replied to whenever the notice sat below the byline, which the caller reads
-    // as "not a reply" and merges the post into the thread.
+    // as "not a reply" and merges the post into the thread. Classic markup marks
+    // the byline with a testid; the small-element search above covers x-web.
     if (link.closest('div[data-testid="User-Name"]')) continue;
     const text = link.textContent?.trim() || '';
     if (text.startsWith('@')) return text.toLowerCase();
   }
 
   return null;
+}
+
+/**
+ * The element carrying a reply notice, found by its wording.
+ *
+ * A notice is the smallest element that both says "replying to" and holds a
+ * profile link; the link requirement is what keeps the engagement row's
+ * screen-reader label ("3 replies") from qualifying, since that row links no one.
+ * Only reached when the page offers no `socialContext` container — i.e. on x-web.
+ */
+function findReplyNotice(article: Element): Element | null {
+  let best: Element | null = null;
+  let bestSize = Number.POSITIVE_INFINITY;
+
+  for (const candidate of Array.from(article.querySelectorAll('div, span'))) {
+    // A notice inside a nested post — a quote, or the reply a feed cell embeds —
+    // belongs to that post. Without this the outer article read its own nested
+    // reply's notice and claimed the reply's target as its own.
+    if (candidate.closest('article') !== article) continue;
+    // The frame wrapping that nested post spans it without being inside it, so it
+    // would pass the check above while its text still belongs to the reply.
+    if (candidate.querySelector('article')) continue;
+    if (!REPLY_NOTICE.test(candidate.textContent || '')) continue;
+    if (!candidate.querySelector('a[href^="/"]:not([href*="/status/"])')) continue;
+    const size = candidate.querySelectorAll('div, span, a').length;
+    if (size < bestSize) {
+      best = candidate;
+      bestSize = size;
+    }
+  }
+
+  return best;
 }
 
 /**

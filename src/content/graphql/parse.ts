@@ -722,6 +722,57 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
   return data;
 }
 
+/**
+ * Reads one post out of a timeline payload by id.
+ *
+ * A timeline response carries more than the viewport renders: a reply's answered
+ * post usually arrives in the same response but never gets an article of its
+ * own, so the DOM channel has nothing to read. This is where that post comes
+ * from instead (see `thread.ts`, ancestor signal A).
+ *
+ * The body is walked rather than shape-matched because the entry nesting differs
+ * per operation and the post may sit under `entries`, `item`, or a module.
+ */
+export function parseTweetById(body: string, id: string): TweetData | null {
+  if (!body || !id) return null;
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch {
+    return null;
+  }
+
+  const stack: unknown[] = [payload];
+  let visited = 0;
+
+  while (stack.length > 0 && visited < MAX_LINKAGE_NODES) {
+    const node = stack.pop();
+    visited++;
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node)) {
+      for (const item of node) stack.push(item);
+      continue;
+    }
+
+    const tweet = node as Json;
+    const legacy = isObject(tweet.legacy) ? tweet.legacy : undefined;
+    const details = isObject(tweet.details) ? tweet.details : undefined;
+    const nodeId = str(tweet.rest_id) || str(legacy?.id_str) || str(details?.id_str);
+    const hasBody =
+      typeof legacy?.full_text === 'string' || typeof details?.full_text === 'string';
+    if (nodeId === id && hasBody) {
+      // `parseTweet` reads an entry; a bare Tweet node is handed to it in the
+      // entry shape the timeline itself uses for a single post.
+      return parseTweet({ content: { itemContent: { tweet_results: { result: tweet } } } }, id);
+    }
+
+    for (const key of Object.keys(tweet)) stack.push((tweet as Json)[key]);
+  }
+
+  return null;
+}
+
 /** Collects tweet entries from the instruction list, including thread modules. */
 function collectTweets(instructions: unknown): TweetData[] {
   if (!Array.isArray(instructions)) return [];
@@ -1036,10 +1087,23 @@ export function parseReplyLinkage(body: string): Map<string, ReplyLink> {
     if (hasPostText) {
       const id = str(tweet.rest_id) || str(legacy?.id_str);
       if (id) {
-        found.set(id, {
-          inReplyToId:
-            str(legacy?.in_reply_to_status_id_str) || str(details?.in_reply_to_status_id_str),
-        });
+        // `responsive-web` puts the replied-to id on `legacy.in_reply_to_status_id_str`;
+        // `x-web` (`api.x.com/graphql/`) moves it to `reply_to_results.rest_id`
+        // (measured 2026-12-14 on HomeTimeline and TweetDetail, where both
+        // `legacy` and `details` omit `in_reply_to_status_id_str`).
+        const replyTo = isObject(tweet.reply_to_results) ? tweet.reply_to_results : undefined;
+        const replyToResult = replyTo && isObject(replyTo.result) ? replyTo.result : undefined;
+        const inReplyToId =
+          str(legacy?.in_reply_to_status_id_str) ||
+          str(details?.in_reply_to_status_id_str) ||
+          str(replyTo?.rest_id) ||
+          str(replyToResult?.rest_id);
+        // A payload can carry the same tweet twice (once with `reply_to_results`
+        // and once as a shallower copy without it); never overwrite a known link
+        // with `undefined`.
+        if (inReplyToId || !found.has(id)) {
+          found.set(id, { inReplyToId });
+        }
       }
     }
 

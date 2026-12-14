@@ -12,15 +12,17 @@
  * retained.
  */
 
-import type { QuoteTweetData, ThreadData } from '../../types/tweet.ts';
+import type { QuoteTweetData, ThreadData, TweetData } from '../../types/tweet.ts';
 import {
   parseTweetDetailResponse,
   parseReplyLinkage,
+  parseTweetById,
   type GraphQLParseFailure,
   type ParsedGraphQL,
 } from './parse.ts';
 import {
   DETAIL_OPERATIONS,
+  LINKAGE_OPERATIONS,
   GRAPHQL_MESSAGE_SOURCE,
   GRAPHQL_PAYLOAD_TYPE,
   GRAPHQL_BRIDGE_READY_TYPE,
@@ -47,6 +49,16 @@ const cache = new Map<
 const MAX_REPLY_LINKS = 4000;
 const replyLinks = new Map<string, ReplyLink>();
 
+/**
+ * The newest timeline body, kept for one purpose: a reply's answered post often
+ * arrives in the same response without ever being rendered, and the DOM channel
+ * cannot print what the page never showed. Only the newest body is kept — a feed
+ * response is a few hundred kilobytes, and the post a feed click asks about is
+ * always in the batch that produced it.
+ */
+let newestTimelineBody: string | null = null;
+let newestTimelineAt = 0;
+
 /** Records what a payload said. A re-seen id moves to the newest position. */
 function rememberReplyLinks(parsed: Map<string, ReplyLink>): void {
   for (const [id, link] of parsed) {
@@ -64,6 +76,18 @@ function rememberReplyLinks(parsed: Map<string, ReplyLink>): void {
 /** What X's payload said about this post, or undefined when it was never seen. */
 export function lookupReplyLink(tweetId?: string): ReplyLink | undefined {
   return tweetId ? replyLinks.get(tweetId) : undefined;
+}
+
+/**
+ * A post the newest timeline response carried but the page never rendered.
+ *
+ * `undefined` means "not in that body", which is not the same as "not a reply":
+ * a post from an earlier batch, or one X chose not to return, exists only as its
+ * own article, if at all.
+ */
+export function lookupTimelineTweet(tweetId?: string): TweetData | undefined {
+  if (!tweetId || !newestTimelineBody) return undefined;
+  return parseTweetById(newestTimelineBody, tweetId) ?? undefined;
 }
 
 let installCount = 0;
@@ -99,6 +123,16 @@ function handleMessage(event: MessageEvent): void {
   // view, and every payload states it, so this read is not gated on the list.
   const replyLinks = parseReplyLinkage(payload.body);
   rememberReplyLinks(replyLinks);
+
+  // A timeline body is kept (newest only) so a reply can bring the post it
+  // answers even when the page never rendered that post.
+  if (LINKAGE_OPERATIONS[payload.operationName] === true) {
+    const observedAt = typeof payload.observedAt === 'number' ? payload.observedAt : Date.now();
+    if (observedAt >= newestTimelineAt) {
+      newestTimelineAt = observedAt;
+      newestTimelineBody = payload.body;
+    }
+  }
 
   // Only a conversation body is retained; everything else is read above and
   // dropped. The linkage read above is kept with it rather than thrown away,

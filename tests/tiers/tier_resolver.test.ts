@@ -579,6 +579,198 @@ test('res.15: an article the detail payload omits is backfilled from the DOM', (
   assert.match(target.text, /promised write-up/, 'the author\'s own body survives');
 });
 
+test('res.16: in x-web home feed, reply_to_results.rest_id links the reply back to its parent post', () => {
+  // Observed 2026-12-14 on logged-in x-web `/home`: the parent and reply sit
+  // adjacent in the feed with no DOM reply-to banner, and `HomeTimeline` puts
+  // the parent id on `reply_to_results.rest_id` while omitting
+  // `in_reply_to_status_id_str` from both `legacy` and `details`.
+  mockWindow.location.pathname = '/home';
+  try {
+    const html = `
+      <main>
+        <article id="parent-post">
+          <a href="/thomasahle"><div dir="auto">Thomas Ahle</div></a>
+          <a href="/thomasahle"><span dir="ltr">@thomasahle</span></a>
+          <a href="/thomasahle/status/2132073690997153853">19小时</a>
+          <div dir="auto" lang="en">Parent post body</div>
+        </article>
+        <article id="reply-post">
+          <a href="/thsottiaux"><div dir="auto">Tibo</div></a>
+          <a href="/thsottiaux"><span dir="ltr">@thsottiaux</span></a>
+          <a href="/thsottiaux/status/2132237310758633485">8小时</a>
+          <div dir="auto" lang="en">Do your magic.</div>
+        </article>
+      </main>
+    `;
+
+    const feedPayload = JSON.stringify({
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                entries: [
+                  {
+                    entryId: 'tweet-2132073690997153853',
+                    content: {
+                      content: {
+                        tweet_results: {
+                          result: {
+                            rest_id: '2132073690997153853',
+                            legacy: { conversation_id_str: '2132073690997153853', lang: 'en' },
+                            details: { full_text: 'Parent post body' },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    entryId: 'tweet-2132237310758633485',
+                    content: {
+                      content: {
+                        tweet_results: {
+                          result: {
+                            rest_id: '2132237310758633485',
+                            legacy: { conversation_id_str: '2132073690997153853', lang: 'en' },
+                            details: { full_text: '@thomasahle Do your magic.' },
+                            reply_to_results: {
+                              __typename: 'TweetResults',
+                              rest_id: '2132073690997153853',
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    seedGraphQLCache(feedPayload, 'HomeTimeline', 'q_xweb_home_reply');
+
+    const container = createDomElement(html);
+    document.body.appendChild(container as unknown as Node);
+    try {
+      const replyPost = container.querySelector('#reply-post')!;
+
+      const thread = resolveThread(replyPost);
+      assert.equal(thread.isSingle, false, 'x-web reply_to_results linkage in feed must pull in parent post');
+      assert.deepEqual(
+        thread.tweets.map((t) => t.id),
+        ['2132073690997153853', '2132237310758633485']
+      );
+      assert.equal(thread.targetTweetIndex, 1);
+    } finally {
+      container.remove();
+    }
+  } finally {
+    mockWindow.location.pathname = '/ada_builds/status/1001';
+  }
+});
+
+test('res.17: a feed reply brings the answered post even when the page never rendered it', () => {
+  // The reported bug: `x.com/home` shows a reply whose article holds only its
+  // own post — no reply banner, no link to the parent, and no parent article
+  // above it. The timeline response does carry the parent, so the boundary is
+  // knowable; without this the card showed one tweet for a reply.
+  mockWindow.location.pathname = '/home';
+  try {
+    const html = `
+      <main>
+        <article id="reply-post">
+          <a href="/thsottiaux"><div dir="auto">Tibo</div></a>
+          <a href="/thsottiaux"><span dir="ltr">@thsottiaux</span></a>
+          <a href="/thsottiaux/status/2132237310758633485">8小时</a>
+          <div dir="auto" lang="en">Do your magic.</div>
+        </article>
+      </main>
+    `;
+
+    const feedPayload = JSON.stringify({
+      data: {
+        home: {
+          home_timeline_urt: {
+            instructions: [
+              {
+                entries: [
+                  {
+                    content: {
+                      content: {
+                        tweet_results: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '2132073690997153853',
+                            legacy: { id_str: '2132073690997153853', full_text: 'Parent post body' },
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: 'User',
+                                  rest_id: 'u-ahle',
+                                  core: { screen_name: 'thomasahle', name: 'Thomas Ahle' },
+                                },
+                              },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                  {
+                    content: {
+                      content: {
+                        tweet_results: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '2132237310758633485',
+                            legacy: {
+                              id_str: '2132237310758633485',
+                              full_text: '@thomasahle Do your magic.',
+                            },
+                            reply_to_results: {
+                              __typename: 'TweetResults',
+                              rest_id: '2132073690997153853',
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    });
+    const container = createDomElement(html);
+    document.body.appendChild(container as unknown as Node);
+    try {
+      const replyPost = container.querySelector('#reply-post')!;
+
+      const alone = resolveThread(replyPost);
+      assert.equal(alone.tweets.length, 1, 'a lone reply article carries no parent of its own');
+
+      seedGraphQLCache(feedPayload, 'HomeTimeline', 'q_xweb_unrendered_parent');
+      const thread = resolveThread(replyPost);
+      assert.equal(thread.isSingle, false, 'the timeline payload names the answered post');
+      assert.deepEqual(
+        thread.tweets.map((t) => t.id),
+        ['2132073690997153853', '2132237310758633485']
+      );
+      assert.equal(thread.targetTweetIndex, 1);
+      assert.equal(thread.tweets[0].text, 'Parent post body');
+      assert.equal(thread.tweets[0].author.handle, '@thomasahle');
+    } finally {
+      container.remove();
+    }
+  } finally {
+    mockWindow.location.pathname = '/ada_builds/status/1001';
+  }
+});
+
 export function runTierResolver() {
   return run();
 }

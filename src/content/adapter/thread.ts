@@ -10,7 +10,7 @@ import type { TweetData, ThreadData } from '../../types/tweet.ts';
 import { extractTweetData, extractTweetId } from './extractor.ts';
 import { EMBEDDED_TWEET_FRAME, isXWebRepostWrapper, unwrapXWebRepostArticle } from './ownership.ts';
 import { getReplyingToHandle } from './social.ts';
-import { lookupReplyLink } from '../graphql/bridge.ts';
+import { lookupReplyLink, lookupTimelineTweet } from '../graphql/bridge.ts';
 
 // Re-exported so existing importers keep a single entry point for this signal.
 export { getReplyingToHandle };
@@ -375,16 +375,22 @@ function resolveAncestorChain(
 ): TweetData[] {
   const ancestors: TweetData[] = [];
   const visitedIndices = new Set<number>();
+  /** Posts taken from the payload, which have no index to visit. */
+  const visitedPayloadIds = new Set<string>();
 
   let currChildArt = headArt;
   let currChildTweet = headTweet;
   let currChildIndex = headIndex;
 
-  for (let depth = 0; depth < 10 && currChildIndex > 0; depth++) {
-    let matchedParentIndex = -1;
-
+  for (let depth = 0; depth < 10; depth++) {
     // Signal A: Exact snowflake ID link from captured GraphQL reply linkage
     const inReplyToId = lookupReplyLink(currChildTweet.id)?.inReplyToId;
+    // A payload can name a parent even when no article precedes this one — the
+    // feed renders the reply last, so index 0 is a reachable state with a parent.
+    if (currChildIndex <= 0 && !inReplyToId) break;
+
+    let matchedParentIndex = -1;
+
     if (inReplyToId) {
       for (let p = currChildIndex - 1; p >= 0; p--) {
         const pArt = allArticles[p];
@@ -455,6 +461,21 @@ function resolveAncestorChain(
         ) {
           matchedParentIndex = 0;
         }
+      }
+    }
+
+    // Signal A2: the answered post was delivered by a timeline response but the
+    // page never rendered it, so no article can match. On x-web that is the
+    // normal case for a reply in a feed: the article holds only its own post and
+    // names the target nowhere. The payload copy is then the only one that
+    // exists, and it may name a parent of its own the same way.
+    if (matchedParentIndex === -1 && inReplyToId) {
+      const fromPayload = lookupTimelineTweet(inReplyToId);
+      if (fromPayload && !visitedPayloadIds.has(fromPayload.id)) {
+        visitedPayloadIds.add(fromPayload.id);
+        ancestors.unshift(fromPayload);
+        currChildTweet = fromPayload;
+        continue;
       }
     }
 
@@ -591,7 +612,9 @@ export function extractContinuousThread(rawTargetArticle: Element): ThreadData {
   // pull in its ancestor conversation context (e.g. root post, replied post) so that
   // the card shows the full conversation rather than an isolated reply.
   const headIndex = targetIndex - predecessors.length;
-  if (headIndex > 0) {
+  // A post at index 0 can still have an ancestor: the answer arrives in the
+  // payload even when nothing above it was rendered.
+  if (headIndex > 0 || lookupReplyLink((predecessors.length > 0 ? predecessors[0] : targetTweet).id)?.inReplyToId) {
     const headArt = allArticles[headIndex];
     const headTweet = predecessors.length > 0 ? predecessors[0] : targetTweet;
     const ancestorChain = resolveAncestorChain(context, headArt, headTweet, headIndex, allArticles, readTweet);
