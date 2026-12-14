@@ -3,6 +3,13 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.3] - 2026-12-14
+
+### 修复
+
+- **信息流里点回复，卡片不再只剩回复本身**：`x-web` 的回复 `<article>` 只装它自己——没有「回复 @x」提示、没有父帖链接，被回复的那条往往根本没渲染在页面上，于是四条 DOM 信号全部落空。同时 `HomeTimeline` / `TweetDetail` 把回复关系放在 `reply_to_results.rest_id`，`legacy` 与 `details` 里的 `in_reply_to_status_id_str` 都是 `null`，链接索引因此从来没有记下这一条。现在解析器读 `reply_to_results`（同一 payload 的浅层副本不会把已知链接覆盖成空），桥保留最新一条时间线响应，父帖没渲染时就从响应里把它取回来；索引恢复后详情页 SPA 进入时三层以上的回复链也不再丢中间层。新增真实采集夹具与 `gql.27` / `res.16` / `res.17` 锁住。
+- **x-web 上的「回复 @x」不再认错对象**：此前没有 `socialContext`/`User-Name` 时退化成扫描整篇 article，抓到的是作者自己的 handle。现在只在回复提示节点内取目标。
+
 ## [1.4.2] - 2026-12-14
 
 ### 修复
