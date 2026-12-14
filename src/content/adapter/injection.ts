@@ -493,9 +493,9 @@ interface CustomObserver {
  * Deduplication is anchored to the owning tweet, not to the container. The
  * three lookup strategies below resolve to different elements for the same
  * post — the role=group wrapper, the reply button's parent, and the action row
- * itself — so a container-level marker let one tweet receive several buttons.
- * Marking the article makes the guard hold no matter which element a given
- * strategy lands on.
+ * itself — so a container-only check let one tweet receive several buttons.
+ * Asking the article for an existing trigger holds no matter which element a
+ * given strategy lands on.
  */
 export function injectIntoActionBar(
   actionBar: Element,
@@ -506,21 +506,17 @@ export function injectIntoActionBar(
 
   const article = actionBar.closest(TWEET_ARTICLE_SELECTOR);
 
-  // Deduplication is decided by the trigger that is actually in the page, not
-  // by the markers alone. X re-renders the action row after the trigger was
-  // injected — its hydration replaces the row and takes the button with it —
-  // while both markers stay behind. Trusting a marker then skipped the fresh
-  // row forever, which is how the button vanished from the x-web status page
-  // (2026-12-12). A marker with no trigger under it is stale and is dropped.
+  // Deduplication is decided by the trigger that is actually in the page. X
+  // re-renders the action row after the trigger was injected — its hydration
+  // replaces the row and takes the button with it — so a remembered
+  // "already injected" flag would skip the fresh row forever, which is how the
+  // button vanished from the x-web status page (2026-12-12).
   if (
     actionBar.querySelector(TRIGGER_BUTTON_SELECTOR) ||
     (article && article.querySelector(TRIGGER_BUTTON_SELECTOR))
   ) {
     return false;
   }
-
-  actionBar.setAttribute('data-post-to-card-injected', 'true');
-  if (article) article.setAttribute('data-post-to-card-injected', 'true');
 
   const btn = createTriggerButton(() => {
     const target = article || btn.closest(TWEET_ARTICLE_SELECTOR);
