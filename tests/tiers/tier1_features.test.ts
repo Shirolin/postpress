@@ -674,7 +674,7 @@ test('F6.1: the shipped trigger button is a labelled SVG control with no emoji',
   });
 });
 
-test('F6.2: injection appends the wrapper into the action bar and marks the post', async () => {
+test('F6.2: injection appends the wrapper into the action bar', async () => {
   await withDomEnv(async () => {
     const tweet = createDomElement(SINGLE_TWEET_HTML);
     const actionBar = tweet.querySelector('div[role="group"]')!;
@@ -686,9 +686,6 @@ test('F6.2: injection appends the wrapper into the action bar and marks the post
     assert.ok(wrapper!.querySelector('[data-post-to-card-btn="true"]'));
     // Appended, not prepended: the trigger sits after X's own controls.
     assert.equal(actionBar.children[actionBar.children.length - 1], wrapper);
-    assert.equal(actionBar.getAttribute('data-post-to-card-injected'), 'true');
-    assert.equal(tweet.getAttribute('data-post-to-card-injected'), 'true',
-      'the guard is anchored to the post, so the post has to carry the mark');
   });
 });
 

@@ -11,7 +11,7 @@ Post-to-Card（PostPress · 印推）是一个基于 Manifest V3 的纯本地 Ch
    - 在 `document_start` 阶段注入页面主环境，挂载 `fetch` 与 `XMLHttpRequest` 拦截器。
    - 仅按 URL 中的 `operationName` 匹配推文与会话响应，通过 `window.postMessage` 将结构化载荷转发给隔离环境中的 Content Script。
 3. **Twitter Platform Adapter (`content.js` - DOM & Resolver Layer, `ISOLATED` world)**:
-   - 通过 150ms 防抖的 `MutationObserver` 监听页面并注入产品印刷机线稿按钮（防重复标记 `data-post-to-card-injected`）。
+   - 通过 150ms 防抖的 `MutationObserver` 监听页面并注入产品印刷机线稿按钮（去重以页面上真实存在的 trigger 为准，不落标记，因此 X 重渲染动作栏后能补注）。
    - `resolveThread` 双通道调度：优先消费 GraphQL 结构化会话树，未命中或失败时平滑降级至 DOM 提取器。
    - DOM 通道由 `ownership.ts` 统一裁定元素归属（主帖 / 引用帖 / Article），递归还原 Twemoji 原生 Unicode 表情（`img[alt]`）、提取富文本 Token、升级超清资源链接（头像 `_400x400`，配图优先 `format=jpg&name=orig` 并附带 `orig → large → medium → 原图` 降级链）、提取引用推文与长文（Article），并沿时间线追溯拼接同作者连续推文。
 4. **Shadow DOM & Preact Card UI (`content.js` - UI Layer)**:
