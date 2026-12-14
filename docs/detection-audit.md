@@ -74,6 +74,10 @@
   `border-left` 0、伪元素 0、「显示此推文串」0，续条就是平铺在回复框下面的一条普通回复。
   这份 payload 我们**已经在拦**（名单见 `graphql/operations.ts`），`in_reply_to_status_id_str`
   由 `graphql/parse.ts` 收进 `graphql/bridge.ts` 的索引，供列表视图里的 DOM 走查使用。
+  **2026-12-14 实测（x-web）**：`api.x.com/graphql/` 的 `HomeTimeline` 与 `TweetDetail` 中，
+  `legacy` 和 `details` 均不再含 `in_reply_to_status_id_str`，被回复帖 ID 位于推文对象顶层的
+  `reply_to_results.rest_id`；`parseReplyLinkage` 同时兼容两者，且不让浅层副本用空值覆盖已记录的链接
+  （锁在 `tier_graphql` `gql.27` 与 `tier_resolver` `res.16`）。
 - **外链卡片媒体在 GraphQL 与 DOM 均须提取** —— **2026-10-13 实测**：外链推文（如 `summary_large_image`）的封面图不走 `entities.media`，而在 `tweet.card.legacy.binding_values`。GraphQL 通道须解析其 `photo_image_full_size_original` 等原图字段，否则权威通道会将其判为无媒体并短路屏蔽 DOM 通道；DOM 端容器以 `[data-testid="card.wrapper"]`（不绑定 `div` 标签）定位，其内标准 `img` 即为卡片封面。
 - **头像各尺寸同生共死** —— **2026-10-20 实测**：`profile_images` 路径的 `_400x400` / `_normal` /
   `_bigger` / `_mini` / `_200x200` 五个后缀，对一个存活头像

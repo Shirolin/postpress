@@ -37,6 +37,7 @@ import { QUOTE_TWEET_HTML } from '../fixtures/quote-tweet.ts';
 import { NESTED_QUOTE_PREVIEW_HTML } from '../fixtures/nested-quote-preview.ts';
 import { NESTED_QUOTE_VIDEO_HTML } from '../fixtures/nested-quote-video.ts';
 import { X_WEB_NESTED_QUOTE_HTML } from '../fixtures/x-web-nested-quote.ts';
+import { X_WEB_FEED_REPLY_HTML } from '../fixtures/x-web-feed-reply.ts';
 import { SINGLE_TWEET_HTML } from '../fixtures/single-tweet.ts';
 import { RETWEET_HTML } from '../fixtures/retweet.ts';
 import { PINNED_HTML } from '../fixtures/pinned.ts';
@@ -631,6 +632,34 @@ test('Tier 2.32b: the notice kind is read from structure, in any language', () =
     assert.equal(classifySocial(article), 'retweet', `"${wording}" is a repost notice`);
     assert.equal(getRetweetedBy(article), '@shirolinhime', `and names the reposter, for "${wording}"`);
   }
+});
+
+test('Tier 2.32c: x-web names the reply target with neither socialContext nor User-Name', () => {
+  // Captured feed cell, 2026-12-14. The notice is a bare `<div>回复 <a>@dotey</a>`
+  // and the byline carries no testid, so the old fallback returned the first
+  // profile link in the article — the author's own. A reply to @dotey reported
+  // @timduan77, and a post with no notice at all reported its author as the
+  // account it answered. The feed reads that handle to find the post above
+  // (thread.ts signal C), so the card lost the answered post.
+  const cell = createDomElement(X_WEB_FEED_REPLY_HTML);
+  const articles: DomElement[] = [];
+  const collect = (el: DomElement): void => {
+    if (String(el.tagName).toLowerCase() === 'article') articles.push(el);
+    for (const child of el.children) collect(child as DomElement);
+  };
+  collect(cell);
+
+  assert.equal(articles.length, 2, 'the cell carries the featured post and the reply');
+  assert.equal(
+    getReplyingToHandle(articles[1] as unknown as Element),
+    '@dotey',
+    'the reply names the post it answers, not its own author'
+  );
+  assert.equal(
+    getReplyingToHandle(articles[0] as unknown as Element),
+    null,
+    'a post with no notice answers nobody'
+  );
 });
 
 test('Tier 2.33: the word "reply" inside a quoted post does not classify the outer tweet', () => {

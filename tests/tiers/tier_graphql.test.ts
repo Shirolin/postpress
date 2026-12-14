@@ -1109,6 +1109,129 @@ test('gql.26: a range counted in code points keeps a trailing emoji whole', () =
     'a range end stated in code points must not slice the emoji\'s surrogate pair');
 });
 
+test('gql.27: x-web reply_to_results.rest_id feeds reply linkage and multi-level detail chains', () => {
+  // Observed 2026-12-14 on x-web (`api.x.com/graphql/`) for both HomeTimeline
+  // and TweetDetail: `legacy` and `details` carry no `in_reply_to_status_id_str`;
+  // the replied-to post id sits on `reply_to_results.rest_id`.
+  const makeXWebTweet = (
+    id: string,
+    handle: string,
+    name: string,
+    text: string,
+    replyToId?: string
+  ) => ({
+    __typename: 'Tweet',
+    rest_id: id,
+    core: {
+      user_results: {
+        result: {
+          __typename: 'User',
+          rest_id: `u-${handle}`,
+          core: { name, screen_name: handle },
+          avatar: { image_url: `https://pbs.twimg.com/profile_images/1/${handle}_normal.jpg` },
+          verification: { is_blue_verified: false },
+        },
+      },
+    },
+    legacy: { conversation_id_str: '2132011992181256680', entities: {}, lang: 'en' },
+    details: { created_at_ms: 1796776486000, full_text: text },
+    ...(replyToId
+      ? {
+          reply_to_results: {
+            __typename: 'TweetResults',
+            id: `VHdlZXRSZXN1bHRzOj${replyToId}`,
+            rest_id: replyToId,
+          },
+        }
+      : {}),
+  });
+
+  const payload = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          {
+            type: 'TimelineAddEntries',
+            entries: [
+              {
+                entryId: 'tweet-2132011992181256680',
+                content: {
+                  itemContent: {
+                    tweet_results: {
+                      result: makeXWebTweet('2132011992181256680', 'alice', 'Alice', 'Root post'),
+                    },
+                  },
+                },
+              },
+              {
+                entryId: 'tweet-2132042710324498766',
+                content: {
+                  itemContent: {
+                    tweet_results: {
+                      result: makeXWebTweet(
+                        '2132042710324498766',
+                        'bob',
+                        'Bob',
+                        'Middle reply',
+                        '2132011992181256680'
+                      ),
+                    },
+                  },
+                },
+              },
+              {
+                entryId: 'tweet-2132043675282874760',
+                content: {
+                  itemContent: {
+                    tweet_results: {
+                      result: makeXWebTweet(
+                        '2132043675282874760',
+                        'carol',
+                        'Carol',
+                        'Leaf reply',
+                        '2132042710324498766'
+                      ),
+                    },
+                  },
+                },
+              },
+              // A shallower duplicate of the middle reply without `reply_to_results`
+              // must not wipe the linkage already parsed above.
+              {
+                entryId: 'tweet-dup',
+                content: {
+                  itemContent: {
+                    tweet_results: {
+                      result: {
+                        rest_id: '2132042710324498766',
+                        details: { full_text: 'Middle reply' },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const body = JSON.stringify(payload);
+  const links = parseReplyLinkage(body);
+  assert.equal(links.get('2132042710324498766')?.inReplyToId, '2132011992181256680');
+  assert.equal(links.get('2132043675282874760')?.inReplyToId, '2132042710324498766');
+
+  const parsed = parseTweetDetailResponse(body, 'TweetDetail', 'qid-xweb-reply', '2132043675282874760');
+  assert.ok(parsed.thread, 'detail response must parse');
+  assert.deepEqual(
+    parsed.thread.tweets.map((t) => t.id),
+    ['2132011992181256680', '2132042710324498766', '2132043675282874760'],
+    'three-level reply chain must keep the middle reply instead of falling back to root + leaf only'
+  );
+  assert.equal(parsed.thread.targetTweetIndex, 2);
+});
+
 export function runTierGraphQL() {
   return run();
 }
