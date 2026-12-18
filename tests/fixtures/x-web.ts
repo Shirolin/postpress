@@ -365,3 +365,51 @@ export const X_WEB_COMMUNITY_NOTE_HTML = `
   </div>
 </article>
 `;
+
+/**
+ * Logged-in `x-web` status-page reply with all engagement counts at zero,
+ * sampled on 2026-12-18: X omits `role="group"` and `aria-label` from the
+ * action row when every count is zero, while keeping `[data-engagement-action]`
+ * on the controls inside it.
+ */
+export const X_WEB_ZERO_COUNT_REPLY_HTML = `
+<article class="flex flex-col gap-1" role="none">
+  <div class="flex gap-2">
+    <div class="flex min-w-0 flex-1 flex-col gap-3">
+      <div class="flex flex-col gap-0.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="x-middot-group">
+            <div>
+              <a class="x-link" href="/huang18825">
+                <div class="x-avatar"><img alt="@huang18825" src="https://pbs.twimg.com/profile_images/2091881097390940161/PjqRrAzY_normal.jpg" /></div>
+              </a>
+              <div>
+                <span>
+                  <a class="x-link" href="/huang18825"><div dir="auto">渣渣渣渣渣</div></a>
+                  <span aria-label="认证账号" role="button"><svg><use href="#icon-verified-premium-color"></use></svg></span>
+                </span>
+                <span><a class="x-link" href="/huang18825"><span dir="ltr">@huang18825</span></a></span>
+              </div>
+            </div>
+            <span><a class="x-link" href="/huang18825/status/2133735437659472240">28分钟</a></span>
+          </div>
+          <button aria-label="更多" type="button"></button>
+        </div>
+        <div class="whitespace-pre-wrap letterforms-chirp" dir="auto" lang="zh"><span><span>对就是那个</span></span></div>
+      </div>
+      <div class="@container">
+        <div class="-mx-2 flex h-5 min-h-5 w-[calc(100%+16px)] items-center justify-between overflow-visible">
+          <div class="min-w-0 flex-1" data-engagement-action="reply"><button aria-label="0 条回复。回复" type="button"><span><svg><use href="#icon-reply"></use></svg></span></button></div>
+          <div class="min-w-0 flex-1" data-engagement-action="retweet"><button aria-label="0 次转帖。转帖" type="button"><span><svg><use href="#icon-repost"></use></svg></span></button></div>
+          <div class="min-w-0 flex-1" data-engagement-action="like"><button aria-label="0 次点赞。点赞" type="button"><span><svg><use href="#icon-heart"></use></svg></span></button></div>
+          <div class="flex shrink-0 items-center">
+            <button aria-label="解释这个帖子" type="button"><span><svg data-icon="icon-logo-grok"></svg></span></button>
+            <div><span data-engagement-action="bookmark"><button aria-label="书签" type="button"><span><svg><use href="#icon-bookmark"></use></svg></span></button></span></div>
+            <button data-engagement-action="share" aria-label="分享" type="button"><span><svg><use href="#icon-share-ios"></use></svg></span></button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</article>
+`;

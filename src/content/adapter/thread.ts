@@ -137,6 +137,41 @@ export function hasNativeThreadConnector(article: Element): boolean {
 }
 
 /**
+ * True when an `x-web` post draws a vertical thread connector in the given
+ * direction from its avatar slot (`[data-post-avatar="true"]`).
+ *
+ * `x-web` carries zero `data-testid` inside `<article>` and represents the
+ * connector structurally as an `aria-hidden="true"` `<span>` sibling inside the
+ * avatar column: before `[data-post-avatar="true"]` for a line up to the
+ * parent, and after it for a line down to the next reply. Keeping direction
+ * explicit stops the bottom of one reply chain (up-only) from linking to the
+ * top of an unrelated following chain (down-only).
+ */
+function hasXWebAvatarConnector(article: Element, direction: 'up' | 'down'): boolean {
+  const tweetArticle = unwrapXWebRepostArticle(article);
+  const avatarSlot = Array.from(tweetArticle.querySelectorAll('[data-post-avatar="true"]')).find(
+    (el) => !el.closest(`div[data-testid="quoteTweet"], ${EMBEDDED_TWEET_FRAME}`)
+  );
+  if (!avatarSlot) return false;
+  const sibling = direction === 'up' ? avatarSlot.previousElementSibling : avatarSlot.nextElementSibling;
+  return Boolean(
+    sibling &&
+      (sibling.tagName || '').toUpperCase() === 'SPAN' &&
+      sibling.getAttribute('aria-hidden') === 'true'
+  );
+}
+
+/** True when `prevArt` and `nextArt` are visibly linked by a thread connector. */
+function hasVisualThreadConnectorPair(prevArt: Element, nextArt: Element): boolean {
+  return (
+    hasNativeThreadConnector(prevArt) ||
+    hasNativeThreadConnector(nextArt) ||
+    hasXWebAvatarConnector(prevArt, 'down') ||
+    hasXWebAvatarConnector(nextArt, 'up')
+  );
+}
+
+/**
  * Checks if article contains a "Show this thread" link.
  */
 export function hasShowThisThread(article: Element): boolean {
@@ -312,12 +347,11 @@ export function isThreadConnectedPair(
     return true;
   }
 
-  const hasConnectorA = hasNativeThreadConnector(artA);
-  const hasConnectorB = hasNativeThreadConnector(artB);
+  const hasConnector = hasVisualThreadConnectorPair(artA, artB);
   const isSelfReply = replyTarget === tweetA.author.handle.toLowerCase();
   const hasShowThread = hasShowThisThread(artA) || hasShowThisThread(artB);
 
-  if (hasConnectorA || hasConnectorB || isSelfReply || hasShowThread) {
+  if (hasConnector || isSelfReply || hasShowThread) {
     return true;
   }
 
@@ -408,9 +442,7 @@ function resolveAncestorChain(
       const prevIndex = currChildIndex - 1;
       const prevArt = allArticles[prevIndex];
       if (!isAdOrSponsored(prevArt)) {
-        const hasConnector =
-          hasNativeThreadConnector(currChildArt) ||
-          hasNativeThreadConnector(prevArt);
+        const hasConnector = hasVisualThreadConnectorPair(prevArt, currChildArt);
         if (hasConnector) {
           const prevTweet = readTweet(prevArt);
           if (prevTweet && isTemporallyConnected(prevTweet, currChildTweet, true)) {
@@ -538,7 +570,7 @@ function resolveAncestorChain(
  * second way to say the same thing is a second thing to keep in step.
  */
 export function extractContinuousThread(rawTargetArticle: Element): ThreadData {
-  const targetArticle = unwrapXWebRepostArticle(rawTargetArticle);
+  let targetArticle = unwrapXWebRepostArticle(rawTargetArticle);
   const readTweet = createTweetReader();
   const targetTweet = readTweet(targetArticle);
   if (!targetTweet) {
@@ -575,7 +607,17 @@ export function extractContinuousThread(rawTargetArticle: Element): ThreadData {
     );
   }
 
-  const targetIndex = allArticles.indexOf(targetArticle);
+  let targetIndex = allArticles.indexOf(targetArticle);
+  if (targetIndex === -1 && targetTweet.id) {
+    // React selective hydration on `x-web` SSR can synchronously swap the
+    // clicked `<article>` node during the click event before our handler reads
+    // the timeline, leaving `targetArticle` detached while the live replacement
+    // for the same tweet is already in `allArticles`.
+    targetIndex = allArticles.findIndex((el) => extractTweetId(el) === targetTweet.id);
+    if (targetIndex !== -1) {
+      targetArticle = allArticles[targetIndex];
+    }
+  }
   if (targetIndex === -1) {
     targetTweet.isThreadPart = false;
     return {

@@ -11,7 +11,7 @@ import { createChromeMock } from '../env/chrome.ts';
 import { renderComponent, rasterizer, exportEngine, cardRenderer, cssSheet } from '../env/render.ts';
 import { createSuite } from '../env/harness.ts';
 import { extractTweetData } from '../../src/content/adapter/extractor.ts';
-import { isThreadConnectedPair } from '../../src/content/adapter/thread.ts';
+import { extractContinuousThread, isThreadConnectedPair } from '../../src/content/adapter/thread.ts';
 import { classifySocial, getReplyingToHandle, getRetweetedBy } from '../../src/content/adapter/social.ts';
 import { getPhotoUrlCandidates, getPhotoFallbackChain } from '../../src/content/adapter/urls.ts';
 import { TWEET_ARTICLE_SELECTOR } from '../../src/content/adapter/thread.ts';
@@ -52,6 +52,7 @@ import {
   X_WEB_REPOST_HTML,
   X_WEB_PINNED_HTML,
   X_WEB_COMMUNITY_NOTE_HTML,
+  X_WEB_ZERO_COUNT_REPLY_HTML,
 } from '../fixtures/x-web.ts';
 import { withoutTestIds } from '../fixtures/strip-testids.ts';
 import { loadUserPreferences, saveUserPreferences, subscribePreferences, STORAGE_KEY } from '../../src/content/prefs.ts';
@@ -3168,6 +3169,169 @@ test('Tier 2.98: x-web community notes (Grok-translated and untranslated overlay
     untranslated.communityNote,
     '这段视频并非真实活动，而是由AI制作或编辑的素材。 x.com/David_eficaz/s…'
   );
+});
+
+test('Tier 2.99: x-web zero-count posts omit role="group" on the action bar and still receive a trigger', () => {
+  const prevDoc = (globalThis as any).document;
+  const doc = new DomDocument();
+  const main = doc.createElement('main');
+  // Detail page mix: a counted post (has role="group") alongside a zero-count
+  // reply (omits role="group" on the engagement row).
+  main.appendChild(createDomElement(X_WEB_DETAIL_VIDEO_HTML));
+  const zeroReply = createDomElement(X_WEB_ZERO_COUNT_REPLY_HTML);
+  main.appendChild(zeroReply);
+
+  // A zero-count post that also has a non-action media role="group": the real
+  // engagement row must win over the media group.
+  const zeroWithMediaGroup = createDomElement(
+    X_WEB_ZERO_COUNT_REPLY_HTML.replace(
+      '<div class="@container">',
+      '<div role="group" aria-label="图片 1 / 2"><img src="https://pbs.twimg.com/media/zero.jpg" /></div><div class="@container">'
+    )
+  );
+  main.appendChild(zeroWithMediaGroup);
+
+  doc.body.appendChild(main);
+  (globalThis as any).document = doc;
+  try {
+    const injected = injectAll(() => {}, 'zh-CN');
+    assert.equal(injected, 3, 'counted post and both zero-count replies must each receive one trigger');
+
+    const replyActionRow = zeroReply.querySelector('[data-engagement-action="reply"]')?.parentElement;
+    assert.ok(
+      replyActionRow?.querySelector('[data-post-to-card-btn="true"]'),
+      'trigger on a zero-count reply must land inside the engagement row'
+    );
+
+    const mediaGroup = zeroWithMediaGroup.querySelector('div[role="group"]');
+    assert.equal(
+      mediaGroup?.querySelector('[data-post-to-card-btn="true"]'),
+      null,
+      'must not attach trigger to a media role="group" when the real action row omits role="group"'
+    );
+    const mediaPostActionRow = zeroWithMediaGroup.querySelector('[data-engagement-action="reply"]')?.parentElement;
+    assert.ok(
+      mediaPostActionRow?.querySelector('[data-post-to-card-btn="true"]'),
+      'trigger must land in the real engagement row even when a media role="group" precedes it'
+    );
+
+    assert.equal(injectAll(() => {}, 'zh-CN'), 0, 're-scanning must not double-inject');
+  } finally {
+    (globalThis as any).document = prevDoc;
+  }
+});
+
+test('Tier 2.100: x-web avatar-column connectors preserve middle replies without bridging unrelated chains', () => {
+  const makeReply = (opts: {
+    handle: string;
+    name: string;
+    id: string;
+    text: string;
+    topLine?: boolean;
+    bottomLine?: boolean;
+  }) =>
+    createDomElement(`
+      <article class="flex flex-col gap-1" role="none">
+        <div class="flex gap-2">
+          <div class="relative flex w-10 shrink-0 flex-col items-center self-stretch">
+            ${opts.topLine ? '<span aria-hidden="true" class="-top-vertical w-0.5"></span>' : ''}
+            <div data-post-avatar="true" class="relative z-10"><div class="size-10"></div></div>
+            ${opts.bottomLine ? '<span aria-hidden="true" class="mt-1 w-0.5 flex-1"></span>' : ''}
+          </div>
+          <div>
+            <a href="/${opts.handle}"><img alt="@${opts.handle}" src="https://pbs.twimg.com/profile_images/1/${opts.handle}_normal.jpg" /></a>
+            <a href="/${opts.handle}"><div dir="auto">${opts.name}</div></a>
+            <a href="/${opts.handle}"><span dir="ltr">@${opts.handle}</span></a>
+            <a href="/${opts.handle}/status/${opts.id}">28分钟</a>
+            <div class="whitespace-pre-wrap letterforms-chirp" dir="auto" lang="zh"><span>${opts.text}</span></div>
+          </div>
+        </div>
+      </article>
+    `);
+
+  const prevDoc = (globalThis as any).document;
+  const prevWin = (globalThis as any).window;
+  const doc = new DomDocument();
+  const main = doc.createElement('main');
+
+  const root = makeReply({
+    handle: 'huang18825',
+    name: '渣渣渣渣渣',
+    id: '2133726870474834286',
+    text: '主帖内容',
+  });
+  const replyA = makeReply({
+    handle: 'ShiroLinHime',
+    name: '希落凛',
+    id: '2133734789517914215',
+    text: '之前mac版gemini app不是被发现里面埋了个独立的antigravity版本吗？',
+    bottomLine: true,
+  });
+  const replyB = makeReply({
+    handle: 'huang18825',
+    name: '渣渣渣渣渣',
+    id: '2133735437659472240',
+    text: '对就是那个',
+    topLine: true,
+  });
+  // Separate conversation branch immediately following replyB: has only a bottom
+  // line (to its own child), so it must NOT link upward to replyB.
+  const unrelatedBranchStart = makeReply({
+    handle: 'AlexaWang16',
+    name: 'Alexa Wang',
+    id: '2133740197670178944',
+    text: 'Mac版本本来就是二合一的',
+    bottomLine: true,
+  });
+
+  main.appendChild(root);
+  main.appendChild(replyA);
+  main.appendChild(replyB);
+  main.appendChild(unrelatedBranchStart);
+  doc.body.appendChild(main);
+
+  (globalThis as any).document = doc;
+  (globalThis as any).window = {
+    location: {
+      pathname: '/huang18825/status/2133726870474834286',
+      href: 'https://x.com/huang18825/status/2133726870474834286',
+    },
+  };
+
+  try {
+    const chain = extractContinuousThread(replyB as unknown as Element);
+    assert.deepEqual(
+      chain.tweets.map((t) => t.id),
+      ['2133726870474834286', '2133734789517914215', '2133735437659472240'],
+      'child reply with top avatar connector must keep the middle reply between root and child'
+    );
+
+    const unrelated = extractContinuousThread(unrelatedBranchStart as unknown as Element);
+    assert.deepEqual(
+      unrelated.tweets.map((t) => t.id),
+      ['2133726870474834286', '2133740197670178944'],
+      'down-only reply following an up-only reply must link to root, not bridge across unrelated branches'
+    );
+
+    // React selective hydration on x-web SSR can detach the clicked <article>
+    // during click dispatch while the live replacement sits in the timeline.
+    const detachedReplyB = makeReply({
+      handle: 'huang18825',
+      name: '渣渣渣渣渣',
+      id: '2133735437659472240',
+      text: '对就是那个',
+      topLine: true,
+    });
+    const reanchored = extractContinuousThread(detachedReplyB as unknown as Element);
+    assert.deepEqual(
+      reanchored.tweets.map((t) => t.id),
+      ['2133726870474834286', '2133734789517914215', '2133735437659472240'],
+      'detached article replaced by hydration must re-anchor to the live article by tweet ID'
+    );
+  } finally {
+    (globalThis as any).document = prevDoc;
+    (globalThis as any).window = prevWin;
+  }
 });
 
 // -------------------------------------------------------------

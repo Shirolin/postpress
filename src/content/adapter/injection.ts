@@ -558,20 +558,15 @@ export function injectIntoActionBar(
  * Scans document for un-injected tweet action bars and injects trigger buttons.
  */
 export function injectAll(onTrigger?: (article: Element) => void, locale?: LocalePreference): number {
-  // 1. Primary selector: the action group of a top-level tweet.
+  // 1. Primary selector: the action row of a top-level tweet.
   //
   //    `div[role="group"]` is a generic container that is not specific to the
-  //    action bar: it also appears inside media players and quoted posts. A bare
-  //    match therefore attaches the trigger to the photo or video block instead
-  //    of the action row. Only a group that actually holds the engagement
-  //    controls qualifies, and each tweet contributes exactly one candidate.
-  //
-  //    The descendant goes on every alternative, not on the joined string —
-  //    `a, b div` parses as `a or (b div)`, which matched tweet *articles* and
-  //    put the trigger on the post root, below the media, instead of in the
-  //    action row. `withDescendant` is the one place that knows this.
-  const selector = withDescendant(TWEET_ARTICLE_SELECTORS, 'div[role="group"]');
-  const actionBars = findActionBars(selector);
+  //    action bar: it also appears inside media players and quoted posts. And on
+  //    `x-web`, X omits `role="group"` altogether when every engagement count is
+  //    zero, leaving `[data-engagement-action="reply|retweet|like"]` as the
+  //    stable anchor on the row. `findActionBars` resolves both shapes per
+  //    article so each tweet contributes at most one qualifying row.
+  const actionBars = findActionBars();
 
   let count = 0;
   for (const bar of actionBars) {
@@ -653,13 +648,21 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
  *
  * `div[role="group"]` is not unique to the action row: media players and quoted
  * posts contain their own. Matching them put the trigger on the photo block.
+ * On `x-web`, posts with all-zero engagement counts omit `role="group"` on the
+ * action row entirely while keeping `[data-engagement-action]` on the controls.
  * A real action bar is identified by the engagement controls it holds, so
- * candidates are grouped by owning tweet and only the qualifying one is kept.
+ * candidates from both shapes are grouped by owning tweet and the qualifying
+ * row wins.
  */
-function findActionBars(selector: string): Element[] {
+function findActionBars(): Element[] {
   if (!document.querySelectorAll) return [];
 
-  const candidates = Array.from(document.querySelectorAll(selector)).filter(isTopLevelActionBar);
+  // The descendant goes on every alternative, not on the joined string —
+  // `a, b div` parses as `a or (b div)`, which matched tweet *articles* and
+  // put the trigger on the post root, below the media, instead of in the
+  // action row. `withDescendant` is the one place that knows this.
+  const groupSelector = withDescendant(TWEET_ARTICLE_SELECTORS, 'div[role="group"]');
+  const candidates = Array.from(document.querySelectorAll(groupSelector)).filter(isTopLevelActionBar);
   const byArticle = new Map<Element, Element>();
 
   for (const candidate of candidates) {
@@ -672,6 +675,32 @@ function findActionBars(selector: string): Element[] {
       if (!existing || !isActionBar(existing) || isActionBar(candidate)) {
         byArticle.set(article, candidate);
       }
+    }
+  }
+
+  // `x-web` zero-count posts render the same engagement row without `role="group"`.
+  // Resolve their row from the engagement controls and let it win over any
+  // non-action `div[role="group"]` (such as a media group) inside the same tweet.
+  const engagementSelector = TWEET_ARTICLE_SELECTORS.flatMap((part) => [
+    `${part.trim()} [data-engagement-action="reply"]`,
+    `${part.trim()} [data-engagement-action="retweet"]`,
+    `${part.trim()} [data-engagement-action="like"]`,
+  ]).join(', ');
+  const engagementControls = Array.from(document.querySelectorAll(engagementSelector)).filter(
+    isTopLevelActionBar
+  );
+
+  for (const control of engagementControls) {
+    const article = control.closest(TWEET_ARTICLE_SELECTOR);
+    if (!article) continue;
+
+    const existing = byArticle.get(article);
+    if (existing && isActionBar(existing)) continue;
+
+    const row = control.closest('div[role="group"]') || control.parentElement;
+    if (!row || row === article || !article.contains(row)) continue;
+    if (isTopLevelActionBar(row) && isActionBar(row)) {
+      byArticle.set(article, row);
     }
   }
 
