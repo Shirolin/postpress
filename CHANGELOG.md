@@ -3,6 +3,14 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.4.4] - 2026-12-18
+
+### 修复
+
+- **x-web 全 0 互动的帖不再漏掉操作栏按钮**：登录态 `x-web` 在回复/转帖/点赞全为 0 时会从操作行上省掉 `role="group"` 和 `aria-label`，只留 `[data-engagement-action]`。第 1 阶段只认 `div[role="group"]`，同页只要有一条计数帖让 `count > 0`，后两级 `if (count === 0)` 后备也不会跑，于是详情页所有 0 互动回复都没有按钮。现在 `findActionBars` 同时按 engagement 控件解析所属行，并让真正的操作行覆盖同帖里的媒体 `role="group"`。`Tier 2.99` 用 2026-12-18 实测夹具锁住。
+- **x-web 详情页回复串不再丢掉中间层**：头像列用 `[data-post-avatar="true"]` 前后的 `aria-hidden` `<span>` 画竖向连线，旧的 `tweet-thread-indicator` 在 `x-web` 上不存在，Signal B 恒为假，详情页 SSR 又没有 `TweetDetail`，于是退到 Signal D 把子回复直接挂到根帖。现在按方向读头像列连线（前帖向下或后帖向上才相连），两段相邻无关回复串也不会被桥接。`Tier 2.100` 锁住。
+- **点 SSR 回复时 React 水合不再把卡片截成单条**：`x-web` 选择性水合会在 click 事件阶段同步替换被点的 `<article>`，回调拿到的节点 `isConnected === false`，`indexOf` 失败后只出当前这一条。现在按 tweet id 重锚定到时间线里还活着的那份。`Tier 2.100` 覆盖离屏节点。
+
 ## [1.4.3] - 2026-12-14
 
 ### 修复
