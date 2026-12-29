@@ -74,6 +74,7 @@ html {
 }
 
 body {
+  position: relative;
   margin: 0;
   background: var(--bg);
   color: var(--ink);
@@ -173,7 +174,7 @@ pre {
   flex-direction: column;
   justify-content: space-between;
   gap: 40px;
-  padding: 24px var(--pad) clamp(36px, 4vw, 60px) var(--edge);
+  padding: 92px var(--pad) clamp(36px, 4vw, 60px) var(--edge);
 }
 
 .hero-stage {
@@ -184,10 +185,16 @@ pre {
 }
 
 .bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 50%;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 18px;
   font-size: var(--step-s);
+  padding: 24px var(--pad) 0 var(--edge);
 }
 
 .brand {
@@ -1083,6 +1090,11 @@ html:not([lang^='zh']):not([lang='ja']):not([lang='ko']) .close-line {
 
 /* ---------------------------------------------------------- narrow view */
 @media (max-width: 1000px) {
+  .bar {
+    position: static;
+    width: auto;
+  }
+
   .hero {
     grid-template-columns: 1fr;
     min-height: 0;
@@ -1098,6 +1110,7 @@ html:not([lang^='zh']):not([lang='ja']):not([lang='ko']) .close-line {
 
   .hero-left {
     gap: 32px;
+    padding-top: 32px;
     padding-bottom: 40px;
   }
 

@@ -301,7 +301,10 @@ function applyActionBarTheme(): void {
   };
   const ground = backgroundOf(document.body) || backgroundOf(root);
   const dark = ground !== null && relativeLuminance(ground) < 0.5;
-  root.setAttribute(THEME_ATTRIBUTE, dark ? 'dark' : 'light');
+  const nextTheme = dark ? 'dark' : 'light';
+  if (root.getAttribute(THEME_ATTRIBUTE) !== nextTheme) {
+    root.setAttribute(THEME_ATTRIBUTE, nextTheme);
+  }
 }
 
 /**
@@ -583,7 +586,8 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
   //    form here matched tweet *articles*, and `closest('div[role="group"]')`
   //    then answered null, so the anchor fell through to
   //    `parentElement.parentElement` — the post root, or `<body>` itself.
-  if (count === 0) {
+  let stage2Candidates = 0;
+  if (actionBars.length === 0) {
     const selector = TWEET_ARTICLE_SELECTORS.flatMap((part) => [
       `${part.trim()} button[data-testid="reply"]`,
       `${part.trim()} button[data-testid="like"]`,
@@ -603,8 +607,11 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
         const insideOwnArticle = !article || article.contains(candidate);
         if (insideOwnArticle && isActionBar(candidate)) group = candidate;
       }
-      if (group && injectIntoActionBar(group, onTrigger, locale)) {
-        count++;
+      if (group) {
+        stage2Candidates++;
+        if (injectIntoActionBar(group, onTrigger, locale)) {
+          count++;
+        }
       }
     }
   }
@@ -614,7 +621,7 @@ export function injectAll(onTrigger?: (article: Element) => void, locale?: Local
   //    testids match. The engagement controls are still present, so the trigger
   //    is anchored to the row that holds them rather than to an arbitrary
   //    role=button, which on a media-rich tweet can sit inside the photo block.
-  if (count === 0) {
+  if (actionBars.length === 0 && stage2Candidates === 0) {
     const articles = Array.from(document.querySelectorAll(TWEET_ARTICLE_SELECTOR));
 
     for (const article of articles) {
@@ -773,8 +780,11 @@ function isTopLevelActionBar(el: Element): boolean {
 function mutationsMayAffectTweets(records: MutationRecord[]): boolean {
   for (const record of records) {
     const target = record.target;
-    if (target.nodeType === 1 && (target as Element).closest(TWEET_ARTICLE_SELECTOR)) {
-      return true;
+    if (target.nodeType === 1) {
+      const article = (target as Element).closest(TWEET_ARTICLE_SELECTOR);
+      if (article && !article.querySelector(TRIGGER_BUTTON_SELECTOR)) {
+        return true;
+      }
     }
     for (const node of record.addedNodes) {
       if (node.nodeType !== 1) continue;

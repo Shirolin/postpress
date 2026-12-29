@@ -48,6 +48,14 @@
                          pressed tint. */
   --ptc-accent: #6cc59c;
   --ptc-on-accent: #123a2c;
+  /* Reusable focus-ring tokens:
+       --ptc-focus-ring       outer ring over dark panel/shell/group surfaces
+                              (8.62:1 on panel, 9.36:1 on shell, ~7.8:1+ on
+                              dark button groups).
+       --ptc-focus-ring-inset inset ring inside solid mint accent fills
+                              (6.06:1 on --ptc-accent). */
+  --ptc-focus-ring: var(--ptc-accent);
+  --ptc-focus-ring-inset: var(--ptc-on-accent);
   /* The two tints and the wash, all from the one accent. `oklch` for the tints
      because it moves lightness without dragging the hue off the mint; `srgb` for
      the wash because it is an alpha over whatever is behind it, not a colour of
@@ -142,22 +150,31 @@
 
    The ring is the accent, and on the dark surfaces it is the accent as ink:
    9.36:1 on the shell, 8.62:1 on the panel, 6.51:1 on its own 15% wash over that
-   panel. What it cannot do is ring an accent *fill* — there it is 1:1,
-   invisible — so the filled states take the fill's ink instead (below). */
-:is(button, [role="button"], [role="switch"], [role="radio"], [role="checkbox"], a):focus-visible {
-  outline: 2px solid var(--ptc-accent);
+   panel. Primary buttons also use this outer ring so idle, pending, flashing,
+   and failed (.is-failed) states all maintain 8.62:1 contrast against the panel
+   surface. Compact accent-filled segments take the fill's ink inset instead
+   (below). */
+:is(button, [role="button"], [role="switch"], [role="radio"], [role="checkbox"], a):focus-visible,
+.btn-primary:focus-visible {
+  outline: 2px solid var(--ptc-focus-ring);
   outline-offset: 2px;
   border-radius: var(--ptc-radius-sm);
 }
 
-/* The accent fills take the fill's own ink as their ring: 6.06:1 on the mint,
-   where a ring in the accent itself would be 1:1 and white would be 2.08:1.
-   `outline-offset` goes negative so the ring is drawn inside the fill rather
-   than floating outside it. */
-.btn-primary:focus-visible,
-.btn-group-item.is-active:focus-visible,
+.btn-primary:focus-visible {
+  border-radius: var(--ptc-radius);
+}
+
+/* Solid mint accent fills take the fill's own ink as their inset ring: 6.06:1
+   on the mint, where a ring in the accent itself would be 1:1 and white would
+   be 2.08:1. `-3px` keeps the ring clear inside compact segmented controls. */
+.btn-group-item.is-active:focus-visible {
+  outline: 2px solid var(--ptc-focus-ring-inset);
+  outline-offset: -3px;
+}
+
 .theme-button.is-active .theme-swatch-check:focus-visible {
-  outline: 2px solid var(--ptc-on-accent);
+  outline: 2px solid var(--ptc-focus-ring-inset);
   outline-offset: -4px;
 }
 
@@ -911,14 +928,6 @@
 .btn-group-item.is-active {
   background: var(--ptc-accent);
   color: var(--ptc-on-accent);
-}
-
-/* The selected option already carries the accent fill, so the ring takes the
-   fill's ink set above and pulls inside it. `-3px` rather than `-4px` because
-   these segments are smaller than the primary button. */
-.btn-group-item:focus-visible {
-  outline: 2px solid var(--ptc-on-accent);
-  outline-offset: -3px;
 }
 
 /* Feature Toggles List */
