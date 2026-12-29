@@ -1109,6 +1109,245 @@ test('gql.26: a range counted in code points keeps a trailing emoji whole', () =
     'a range end stated in code points must not slice the emoji\'s surrogate pair');
 });
 
+test('gql.26a: entity ranges counted in code points stay aligned after astral emojis', () => {
+  const cpRange = (text: string, needle: string): [number, number] => {
+    const utf16Start = text.indexOf(needle);
+    assert.ok(utf16Start >= 0, `needle ${needle} must exist in text`);
+    const start = Array.from(text.slice(0, utf16Start)).length;
+    const end = start + Array.from(needle).length;
+    return [start, end];
+  };
+
+  const fullText = '🎉🚀 Launching #Postpress with @shirolin $X https://t.co/abc123XYZ and 🚀#dev';
+  const payload = {
+    data: {
+      tweet: {
+        result: {
+          __typename: 'Tweet',
+          rest_id: '26001',
+          core: {
+            user_results: {
+              result: {
+                __typename: 'User',
+                core: { name: 'Ada', screen_name: 'ada_builds' },
+                avatar: { image_url: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg' },
+              },
+            },
+          },
+          legacy: {
+            id_str: '26001',
+            full_text: fullText,
+            created_at: 'Fri Dec 11 08:00:00 +0000 2026',
+            entities: {
+              hashtags: [
+                { text: 'Postpress', indices: cpRange(fullText, '#Postpress') },
+                { text: 'dev', indices: cpRange(fullText, '#dev') },
+              ],
+              user_mentions: [
+                { screen_name: 'shirolin', indices: cpRange(fullText, '@shirolin') },
+              ],
+              symbols: [
+                { text: 'X', indices: cpRange(fullText, '$X') },
+              ],
+              urls: [
+                {
+                  url: 'https://t.co/abc123XYZ',
+                  display_url: 'postpress.dev',
+                  expanded_url: 'https://postpress.dev',
+                  indices: cpRange(fullText, 'https://t.co/abc123XYZ'),
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  };
+
+  const parsed = parseTweetDetailResponse(JSON.stringify(payload), 'TweetResultByRestId', 'q-cp-entities');
+  const tweet = parsed.thread?.tweets[0];
+  assert.ok(tweet, 'expected parsed tweet');
+  assert.deepEqual(tweet.richTokens, [
+    { type: 'text', value: '🎉🚀 Launching ' },
+    { type: 'hashtag', value: '#Postpress' },
+    { type: 'text', value: ' with ' },
+    { type: 'mention', value: '@shirolin' },
+    { type: 'text', value: ' ' },
+    { type: 'cashtag', value: '$X' },
+    { type: 'text', value: ' ' },
+    { type: 'link', value: 'postpress.dev', href: 'https://postpress.dev' },
+    { type: 'text', value: ' and 🚀' },
+    { type: 'hashtag', value: '#dev' },
+  ]);
+  for (const token of tweet.richTokens ?? []) {
+    assert.equal(token.value.isWellFormed(), true, `token value must not contain lone surrogates: ${token.value}`);
+  }
+
+  // Single astral emoji immediately before an entity sits on an odd UTF-16
+  // offset; code-point slicing must not split the surrogate pair into lone halves.
+  const adjacentPayload = {
+    data: {
+      tweet: {
+        result: {
+          __typename: 'Tweet',
+          rest_id: '26004',
+          core: {
+            user_results: {
+              result: {
+                __typename: 'User',
+                core: { name: 'Ada', screen_name: 'ada_builds' },
+                avatar: { image_url: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg' },
+              },
+            },
+          },
+          legacy: {
+            id_str: '26004',
+            full_text: '🚀#dev',
+            created_at: 'Fri Dec 11 08:00:00 +0000 2026',
+            entities: {
+              hashtags: [{ text: 'dev', indices: [1, 5] }],
+            },
+          },
+        },
+      },
+    },
+  };
+  const adjacentParsed = parseTweetDetailResponse(JSON.stringify(adjacentPayload), 'TweetResultByRestId', 'q-cp-adj');
+  const adjacentTokens = adjacentParsed.thread?.tweets[0]?.richTokens;
+  assert.deepEqual(adjacentTokens, [
+    { type: 'text', value: '🚀' },
+    { type: 'hashtag', value: '#dev' },
+  ]);
+  for (const token of adjacentTokens ?? []) {
+    assert.equal(token.value.isWellFormed(), true, `adjacent token must not contain lone surrogates: ${token.value}`);
+  }
+});
+
+test('gql.26b: trailing article link after astral emojis is stripped by code points and malformed bounds are guarded', () => {
+  const cpRange = (text: string, needle: string): [number, number] => {
+    const utf16Start = text.indexOf(needle);
+    assert.ok(utf16Start >= 0, `needle ${needle} must exist in text`);
+    const start = Array.from(text.slice(0, utf16Start)).length;
+    const end = start + Array.from(needle).length;
+    return [start, end];
+  };
+
+  const makeArticlePayload = (fullText: string, indices: [number, number]) =>
+    JSON.stringify({
+      data: {
+        tweet: {
+          result: {
+            __typename: 'Tweet',
+            rest_id: '26002',
+            core: {
+              user_results: {
+                result: {
+                  __typename: 'User',
+                  core: { name: 'Ada', screen_name: 'ada_builds' },
+                  avatar: { image_url: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg' },
+                },
+              },
+            },
+            article: {
+              article_results: {
+                result: {
+                  __typename: 'ArticleEntity',
+                  title: 'Notes on Unicode',
+                },
+              },
+            },
+            legacy: {
+              id_str: '26002',
+              full_text: fullText,
+              created_at: 'Fri Dec 11 08:00:00 +0000 2026',
+              entities: {
+                urls: [
+                  {
+                    url: 'https://t.co/art123',
+                    display_url: 'x.com/i/article/999',
+                    expanded_url: 'https://x.com/i/article/999',
+                    indices,
+                  },
+                ],
+              },
+            },
+          },
+        },
+      },
+    });
+
+  const articleText = '🎉🚀 Deep dive https://t.co/art123';
+  const validParsed = parseTweetDetailResponse(
+    makeArticlePayload(articleText, cpRange(articleText, 'https://t.co/art123')),
+    'TweetResultByRestId',
+    'q-cp-article'
+  );
+  const validTweet = validParsed.thread?.tweets[0];
+  assert.ok(validTweet, 'expected parsed article tweet');
+  assert.equal(validTweet.text, '🎉🚀 Deep dive', 'trailing article t.co URL must be stripped by code-point indices');
+  assert.deepEqual(validTweet.richTokens, [{ type: 'text', value: '🎉🚀 Deep dive ' }]);
+
+  // Malformed negative start or inverted range must leave text unchanged and skip invalid richTokens.
+  const cpLen = Array.from(articleText).length;
+  const negStartParsed = parseTweetDetailResponse(
+    makeArticlePayload(articleText, [-1, cpLen]),
+    'TweetResultByRestId',
+    'q-cp-article-neg'
+  );
+  assert.equal(negStartParsed.thread?.tweets[0]?.text, articleText);
+  assert.equal(negStartParsed.thread?.tweets[0]?.richTokens, undefined);
+
+  const emptyRangeParsed = parseTweetDetailResponse(
+    makeArticlePayload(articleText, [cpLen, cpLen]),
+    'TweetResultByRestId',
+    'q-cp-article-empty'
+  );
+  assert.equal(emptyRangeParsed.thread?.tweets[0]?.text, articleText);
+  assert.equal(emptyRangeParsed.thread?.tweets[0]?.richTokens, undefined);
+
+  // Entity past a display_text_range-trimmed end must be skipped safely.
+  const trimmedText = '🎉🚀 Hello https://t.co/media99';
+  const trimmedEnd = Array.from('🎉🚀 Hello').length;
+  const trimmedPayload = JSON.stringify({
+    data: {
+      tweet: {
+        result: {
+          __typename: 'Tweet',
+          rest_id: '26003',
+          core: {
+            user_results: {
+              result: {
+                __typename: 'User',
+                core: { name: 'Ada', screen_name: 'ada_builds' },
+                avatar: { image_url: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg' },
+              },
+            },
+          },
+          legacy: {
+            id_str: '26003',
+            full_text: trimmedText,
+            display_text_range: [0, trimmedEnd],
+            created_at: 'Fri Dec 11 08:00:00 +0000 2026',
+            entities: {
+              urls: [
+                {
+                  url: 'https://t.co/media99',
+                  display_url: 'pic.x.com/media99',
+                  expanded_url: 'https://x.com/ada_builds/status/26003/photo/1',
+                  indices: cpRange(trimmedText, 'https://t.co/media99'),
+                },
+              ],
+            },
+          },
+        },
+      },
+    },
+  });
+  const trimmedParsed = parseTweetDetailResponse(trimmedPayload, 'TweetResultByRestId', 'q-cp-trimmed');
+  assert.equal(trimmedParsed.thread?.tweets[0]?.text, '🎉🚀 Hello');
+  assert.equal(trimmedParsed.thread?.tweets[0]?.richTokens, undefined);
+});
+
 test('gql.27: x-web reply_to_results.rest_id feeds reply linkage and multi-level detail chains', () => {
   // Observed 2026-12-14 on x-web (`api.x.com/graphql/`) for both HomeTimeline
   // and TweetDetail: `legacy` and `details` carry no `in_reply_to_status_id_str`;
