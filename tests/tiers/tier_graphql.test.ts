@@ -18,6 +18,9 @@ import {
   TWEET_DETAIL_THREAD_JSON,
   TWEET_DETAIL_QUOTE_JSON,
   TWEET_DETAIL_RETWEET_JSON,
+  TWEET_DETAIL_RETWEET_QUOTE_JSON,
+  TWEET_DETAIL_RETWEET_QUOTE_TOMBSTONE_JSON,
+  TWEET_DETAIL_RETWEET_NO_INNER_DATE_JSON,
   TWEET_DETAIL_TOMBSTONE_JSON,
   TWEET_DETAIL_QUOTE_TOMBSTONE_JSON,
   TWEET_DETAIL_CURSOR_ONLY_JSON,
@@ -90,6 +93,11 @@ test('gql.6: a retweet attributes the body to the original author', () => {
   assert.equal(tweet!.retweetedBy, '@alice', 'the reposting account must be recorded');
   assert.equal(tweet!.text, 'original words', 'the "RT @bob:" wrapper must not leak');
   assert.equal(tweet!.id, '2999', 'identity must follow the original post');
+  assert.equal(
+    tweet!.timestamp,
+    '2025-12-22T18:00:00.000Z',
+    'timestamp must come from the nested original rather than the outer reposter wrapper'
+  );
 });
 
 test('gql.7: a retweet reads media from the nested original, not the outer object', () => {
@@ -1230,6 +1238,47 @@ test('gql.27: x-web reply_to_results.rest_id feeds reply linkage and multi-level
     'three-level reply chain must keep the middle reply instead of falling back to root + leaf only'
   );
   assert.equal(parsed.thread.targetTweetIndex, 2);
+});
+
+test('gql.40: a retweet of a quote post preserves the nested original timestamp and quotePost', () => {
+  const parsed = parseTweetDetailResponse(TWEET_DETAIL_RETWEET_QUOTE_JSON, 'TweetDetail', 'q1');
+  const tweet = parsed.thread?.tweets[0];
+  assert.ok(tweet, 'expected a tweet');
+  assert.equal(tweet!.author.handle, '@bob');
+  assert.equal(tweet!.retweetedBy, '@alice');
+  assert.equal(
+    tweet!.timestamp,
+    '2024-01-15T09:30:00.000Z',
+    'timestamp must come from the nested original tweet, not the outer retweet wrapper'
+  );
+  const quote = tweet!.quotePost;
+  assert.ok(quote, 'expected quotePost from the nested original tweet');
+  assert.equal(quote!.author.handle, '@carol_quoted');
+  assert.equal(quote!.text, 'Primary source note.');
+  assert.equal(quote!.timestamp, '2024-01-14T12:00:00.000Z');
+  assert.match(quote!.url || '', /carol_quoted\/status\/3050/);
+});
+
+test('gql.41: a retweet of a quote tombstone preserves the unavailable quote card', () => {
+  const parsed = parseTweetDetailResponse(TWEET_DETAIL_RETWEET_QUOTE_TOMBSTONE_JSON, 'TweetDetail', 'q1');
+  const tweet = parsed.thread?.tweets[0];
+  assert.ok(tweet, 'expected a tweet');
+  assert.equal(tweet!.timestamp, '2025-12-22T17:00:00.000Z');
+  const quote = tweet!.quotePost;
+  assert.ok(quote, 'expected an unavailable quotePost tombstone from the nested original');
+  assert.equal(quote!.isUnavailable, true);
+  assert.equal(quote!.text, '');
+});
+
+test('gql.42: a retweet whose nested original omits created_at falls back to the outer timestamp', () => {
+  const parsed = parseTweetDetailResponse(TWEET_DETAIL_RETWEET_NO_INNER_DATE_JSON, 'TweetDetail', 'q1');
+  const tweet = parsed.thread?.tweets[0];
+  assert.ok(tweet, 'expected a tweet');
+  assert.equal(
+    tweet!.timestamp,
+    '2025-12-22T19:00:00.000Z',
+    'missing nested created_at must fall back to the outer wrapper timestamp instead of blanking it'
+  );
 });
 
 export function runTierGraphQL() {

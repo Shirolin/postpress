@@ -696,9 +696,11 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
     data.richTokens = originalBody.richTokens;
     data.id = str(original.rest_id) || str(originalLegacy.id_str) || id;
     data.url = `https://x.com/${originalAuthor.handle.replace(/^@/, '')}/status/${data.id}`;
+    data.timestamp = tweetTimestamp(original, originalLegacy) || data.timestamp;
     // Media can be truncated on the outer object, so read the nested original.
     data.media = parseMedia(original, Boolean(originalBody.article)) || data.media;
     data.stats = parseStats(original) || data.stats;
+    data.quotePost = parseQuote(original) || data.quotePost;
     data.article = originalBody.article || data.article;
     // A note belongs to the post it explains, which for a retweet is the
     // nested original rather than the reposting account's entry.

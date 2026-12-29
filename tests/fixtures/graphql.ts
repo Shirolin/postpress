@@ -422,6 +422,211 @@ export const TWEET_DETAIL_RETWEET_JSON = JSON.stringify({
   }
 });
 
+/** A retweet of a quote post: both original timestamp and nested quote belong to the original. */
+export const TWEET_DETAIL_RETWEET_QUOTE_JSON = JSON.stringify({
+  data: {
+    threaded_conversation_with_injections_v2: {
+      instructions: [
+        {
+          type: 'TimelineAddEntries',
+          entries: [
+            {
+              entryType: 'TimelineTimelineItem',
+              entryId: 'tweet-3101',
+              sortIndex: '1',
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      __typename: 'Tweet',
+                      rest_id: '3101',
+                      core: {
+                        user_results: {
+                          result: {
+                            legacy: { screen_name: 'alice', name: 'Alice' },
+                            profile_image_url_https: 'https://pbs.twimg.com/profile_images/4/alice.jpg'
+                          }
+                        }
+                      },
+                      legacy: {
+                        full_text: 'RT @bob: worth reading this',
+                        created_at: 'Sun Dec 27 03:00:00 +0000 2026',
+                        retweeted_status_result: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '3099',
+                            core: {
+                              user_results: {
+                                result: {
+                                  legacy: { screen_name: 'bob', name: 'Bob' },
+                                  profile_image_url_https: 'https://pbs.twimg.com/profile_images/5/bob.jpg'
+                                }
+                              }
+                            },
+                            legacy: {
+                              full_text: 'worth reading this',
+                              created_at: 'Mon Jan 15 09:30:00 +0000 2024',
+                              is_quote_status: true
+                            },
+                            quoted_status_result: {
+                              result: {
+                                __typename: 'Tweet',
+                                rest_id: '3050',
+                                core: {
+                                  user_results: {
+                                    result: {
+                                      legacy: { screen_name: 'carol_quoted', name: 'Carol' },
+                                      profile_image_url_https: 'https://pbs.twimg.com/profile_images/6/carol.jpg'
+                                    }
+                                  }
+                                },
+                                legacy: {
+                                  full_text: 'Primary source note.',
+                                  created_at: 'Sun Jan 14 12:00:00 +0000 2024'
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+});
+
+/** A retweet whose nested original quotes a deleted post (tombstone). */
+export const TWEET_DETAIL_RETWEET_QUOTE_TOMBSTONE_JSON = JSON.stringify({
+  data: {
+    threaded_conversation_with_injections_v2: {
+      instructions: [
+        {
+          type: 'TimelineAddEntries',
+          entries: [
+            {
+              entryType: 'TimelineTimelineItem',
+              entryId: 'tweet-3201',
+              sortIndex: '1',
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      __typename: 'Tweet',
+                      rest_id: '3201',
+                      core: {
+                        user_results: {
+                          result: {
+                            legacy: { screen_name: 'alice', name: 'Alice' },
+                            profile_image_url_https: 'https://pbs.twimg.com/profile_images/4/alice.jpg'
+                          }
+                        }
+                      },
+                      legacy: {
+                        full_text: 'RT @bob: quoting a deleted post',
+                        created_at: 'Mon Dec 22 19:00:00 +0000 2025',
+                        retweeted_status_result: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '3199',
+                            core: {
+                              user_results: {
+                                result: {
+                                  legacy: { screen_name: 'bob', name: 'Bob' },
+                                  profile_image_url_https: 'https://pbs.twimg.com/profile_images/5/bob.jpg'
+                                }
+                              }
+                            },
+                            legacy: {
+                              full_text: 'quoting a deleted post',
+                              created_at: 'Mon Dec 22 17:00:00 +0000 2025',
+                              is_quote_status: true
+                            },
+                            quoted_status_result: {
+                              result: {
+                                __typename: 'TweetTombstone',
+                                tombstone: { text: { text: 'This Post was deleted.' } }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+});
+
+/** A retweet whose nested original omits created_at, falling back to the outer timestamp. */
+export const TWEET_DETAIL_RETWEET_NO_INNER_DATE_JSON = JSON.stringify({
+  data: {
+    threaded_conversation_with_injections_v2: {
+      instructions: [
+        {
+          type: 'TimelineAddEntries',
+          entries: [
+            {
+              entryType: 'TimelineTimelineItem',
+              entryId: 'tweet-3301',
+              sortIndex: '1',
+              content: {
+                itemContent: {
+                  tweet_results: {
+                    result: {
+                      __typename: 'Tweet',
+                      rest_id: '3301',
+                      core: {
+                        user_results: {
+                          result: {
+                            legacy: { screen_name: 'alice', name: 'Alice' },
+                            profile_image_url_https: 'https://pbs.twimg.com/profile_images/4/alice.jpg'
+                          }
+                        }
+                      },
+                      legacy: {
+                        full_text: 'RT @bob: undated original',
+                        created_at: 'Mon Dec 22 19:00:00 +0000 2025',
+                        retweeted_status_result: {
+                          result: {
+                            __typename: 'Tweet',
+                            rest_id: '3299',
+                            core: {
+                              user_results: {
+                                result: {
+                                  legacy: { screen_name: 'bob', name: 'Bob' },
+                                  profile_image_url_https: 'https://pbs.twimg.com/profile_images/5/bob.jpg'
+                                }
+                              }
+                            },
+                            legacy: {
+                              full_text: 'undated original'
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+});
+
 /** A tweet that was deleted. */
 export const TWEET_DETAIL_TOMBSTONE_JSON = JSON.stringify({
   data: {
