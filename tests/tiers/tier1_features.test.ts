@@ -875,6 +875,178 @@ test('F7.5: a post nested inside a virtual-scroll cell is still reached', async 
   });
 });
 
+test('F7.6: routine mutations inside already-injected tweets trigger zero scans, queries, or style reads', async () => {
+  await withDomEnv(async ({ doc }) => {
+    const scope = globalThis as Record<string, unknown>;
+    const savedGetComputedStyle = scope.getComputedStyle;
+    let computedStyleCalls = 0;
+    scope.getComputedStyle = () => {
+      computedStyleCalls++;
+      return { backgroundColor: 'rgb(255, 255, 255)', width: '18.75px', marginRight: '0px' };
+    };
+
+    const articles: DomElement[] = [];
+    for (let i = 0; i < 50; i++) {
+      const article = createDomElement(SINGLE_TWEET_HTML);
+      doc.body.appendChild(article);
+      articles.push(article);
+    }
+
+    const manager = initTwitterInjection(() => {});
+    try {
+      // Let the initial preference read settle before measuring steady state.
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(doc.querySelectorAll('[data-post-to-card-btn="true"]').length, 50);
+
+      let queryAllCalls = 0;
+      const prevQueryAll = doc.querySelectorAll.bind(doc);
+      doc.querySelectorAll = ((selector: string) => {
+        queryAllCalls++;
+        return prevQueryAll(selector);
+      }) as typeof doc.querySelectorAll;
+      computedStyleCalls = 0;
+
+      for (let i = 0; i < 100; i++) {
+        const span = new DomElement('SPAN');
+        span.textContent = String(i);
+        articles[i % articles.length].appendChild(span);
+      }
+      await afterDebounce();
+
+      assert.equal(queryAllCalls, 0, 'in-tweet mutations on already-injected tweets must schedule 0 scans and 0 querySelectorAll calls');
+      assert.equal(computedStyleCalls, 0, 'in-tweet mutations on already-injected tweets must execute 0 getComputedStyle calls');
+    } finally {
+      manager.disconnect();
+      scope.getComputedStyle = savedGetComputedStyle;
+    }
+  });
+});
+
+test('F7.7: steady-state injectAll runs Stage 1 only and skips Stage 2 and Stage 3 fallbacks', async () => {
+  await withDomEnv(async ({ doc, countQueries }) => {
+    for (let i = 0; i < 50; i++) {
+      doc.body.appendChild(createDomElement(SINGLE_TWEET_HTML));
+    }
+
+    assert.equal(injectAll(), 50);
+
+    const stage1GroupBefore = countQueries('div[role="group"]');
+    const stage1EngagementBefore = countQueries('data-engagement-action');
+    const stage2Before = countQueries('button[data-testid="reply"]');
+
+    let totalQueries = 0;
+    const prevQueryAll = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = ((selector: string) => {
+      totalQueries++;
+      return prevQueryAll(selector);
+    }) as typeof doc.querySelectorAll;
+
+    assert.equal(injectAll(), 0, 'steady-state injectAll should inject 0 new triggers');
+    assert.equal(countQueries('div[role="group"]') - stage1GroupBefore, 1, 'Stage 1 group query runs once');
+    assert.equal(countQueries('data-engagement-action') - stage1EngagementBefore, 1, 'Stage 1 engagement query runs once');
+    assert.equal(countQueries('button[data-testid="reply"]') - stage2Before, 0, 'Stage 2 must not run when Stage 1 matched bars');
+    assert.equal(totalQueries, 2, 'only the two Stage 1 queries should run (0 Stage 2 and 0 Stage 3 queries)');
+  });
+
+  // Also verify Stage 2 steady state: when Stage 2 matches valid groups, Stage 3 is skipped.
+  await withDomEnv(async ({ doc }) => {
+    const stage2Tweet = createDomElement(`
+      <article data-testid="tweet">
+        <div class="custom-bar">
+          <div><button data-testid="reply" aria-label="Reply">1</button></div>
+        </div>
+      </article>
+    `);
+    doc.body.appendChild(stage2Tweet);
+
+    assert.equal(injectAll(), 1, 'Stage 2 injects into a non-role=group bar with reply testid');
+
+    const seenQueries: string[] = [];
+    const prevQueryAll = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = ((selector: string) => {
+      seenQueries.push(selector);
+      return prevQueryAll(selector);
+    }) as typeof doc.querySelectorAll;
+
+    assert.equal(injectAll(), 0, 'steady-state Stage 2 injectAll injects 0 new triggers');
+    assert.equal(seenQueries.length, 3, 'Stage 1 (2 queries) + Stage 2 (1 query) only; Stage 3 must be skipped');
+    assert.ok(seenQueries[2].includes('button[data-testid="reply"]'), 'third query is Stage 2');
+  });
+});
+
+test('F7.8: removing a trigger wrapper or replacing an action bar restores the button after debounce', async () => {
+  await withDomEnv(async ({ doc }) => {
+    const article = createDomElement(SINGLE_TWEET_HTML);
+    doc.body.appendChild(article);
+
+    const manager = initTwitterInjection(() => {});
+    try {
+      assert.equal(article.querySelectorAll('[data-post-to-card-btn="true"]').length, 1);
+
+      // Case 1: trigger wrapper removed in place.
+      const wrapper = article.querySelector('[data-post-to-card-wrapper="true"]')!;
+      wrapper.remove();
+      assert.equal(article.querySelector('[data-post-to-card-btn="true"]'), null);
+
+      await afterDebounce();
+      assert.equal(article.querySelectorAll('[data-post-to-card-btn="true"]').length, 1,
+        'removing a trigger wrapper must trigger a debounced recovery scan');
+
+      // Case 2: action bar replaced inside the article.
+      const oldBar = article.querySelector('div[role="group"]')!;
+      oldBar.remove();
+      article.appendChild(createDomElement(
+        '<div role="group"><button data-testid="reply" aria-label="Reply">2</button></div>'
+      ));
+      assert.equal(article.querySelector('[data-post-to-card-btn="true"]'), null);
+
+      await afterDebounce();
+      assert.equal(article.querySelectorAll('[data-post-to-card-btn="true"]').length, 1,
+        'replacing an action bar must trigger a debounced recovery scan');
+    } finally {
+      manager.disconnect();
+    }
+  });
+});
+
+test('F7.9: applyActionBarTheme skips setAttribute when the theme attribute is already up to date', async () => {
+  await withDomEnv(async ({ doc }) => {
+    const scope = globalThis as Record<string, unknown>;
+    const savedGetComputedStyle = scope.getComputedStyle;
+    let bg = 'rgb(255, 255, 255)';
+    scope.getComputedStyle = () => ({ backgroundColor: bg, width: '18.75px', marginRight: '0px' });
+
+    const manager = initTwitterInjection(() => {});
+    try {
+      assert.equal(doc.documentElement.getAttribute('data-post-to-card-theme'), 'light');
+
+      let themeWrites = 0;
+      const realSetAttribute = doc.documentElement.setAttribute.bind(doc.documentElement);
+      doc.documentElement.setAttribute = ((name: string, value: string) => {
+        if (name === 'data-post-to-card-theme') themeWrites++;
+        return realSetAttribute(name, value);
+      }) as typeof doc.documentElement.setAttribute;
+
+      // Same theme: must not write attribute again.
+      manager.injectAll();
+      assert.equal(themeWrites, 0, 'setAttribute must be skipped when theme has not changed');
+
+      // Theme flips to dark: must write once.
+      bg = 'rgb(0, 0, 0)';
+      manager.injectAll();
+      assert.equal(themeWrites, 1, 'setAttribute must run when theme changes');
+      assert.equal(doc.documentElement.getAttribute('data-post-to-card-theme'), 'dark');
+
+      // Still dark: must not write again.
+      manager.injectAll();
+      assert.equal(themeWrites, 1, 'setAttribute must be skipped again once dark theme is set');
+    } finally {
+      manager.disconnect();
+      scope.getComputedStyle = savedGetComputedStyle;
+    }
+  });
+});
+
 // -------------------------------------------------------------
 // F8: SPA Route Navigation Handling
 //
