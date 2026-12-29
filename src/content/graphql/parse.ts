@@ -40,6 +40,9 @@ function str(value: unknown): string | undefined {
 function parseRichTokens(text: string, entityContainer: unknown): RichToken[] | undefined {
   if (!text || !isObject(entityContainer)) return undefined;
 
+  // Entity indices are counted in Unicode code points, not UTF-16 code units;
+  // slicing code points keeps astral emojis whole and aligned with X's offsets.
+  const points = Array.from(text);
   const ranges: Array<{ start: number; end: number; token: RichToken }> = [];
 
   const add = (list: unknown, make: (entity: Json, visible: string) => RichToken) => {
@@ -51,8 +54,8 @@ function parseRichTokens(text: string, entityContainer: unknown): RichToken[] | 
       const start = Number(indices[0]);
       const end = Number(indices[1]);
       if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
-      if (start < 0 || end > text.length || end <= start) continue;
-      ranges.push({ start, end, token: make(raw, text.slice(start, end)) });
+      if (start < 0 || end > points.length || end <= start) continue;
+      ranges.push({ start, end, token: make(raw, points.slice(start, end).join('')) });
     }
   };
 
@@ -74,11 +77,11 @@ function parseRichTokens(text: string, entityContainer: unknown): RichToken[] | 
   let cursor = 0;
   for (const range of ranges) {
     if (range.start < cursor) continue;
-    if (range.start > cursor) tokens.push({ type: 'text', value: text.slice(cursor, range.start) });
+    if (range.start > cursor) tokens.push({ type: 'text', value: points.slice(cursor, range.start).join('') });
     tokens.push(range.token);
     cursor = range.end;
   }
-  if (cursor < text.length) tokens.push({ type: 'text', value: text.slice(cursor) });
+  if (cursor < points.length) tokens.push({ type: 'text', value: points.slice(cursor).join('') });
 
   return tokens;
 }
@@ -552,6 +555,7 @@ function parseQuote(tweet: Json, depth: number = 1): QuoteTweetData | undefined 
 function stripTrailingArticleEntity(text: string, entityContainer: unknown): string {
   if (!text || !isObject(entityContainer) || !Array.isArray(entityContainer.urls)) return text;
 
+  const points = Array.from(text);
   for (const raw of entityContainer.urls) {
     if (!isObject(raw)) continue;
     if (!isArticlePermalink(str(raw.expanded_url) || '')) continue;
@@ -560,8 +564,8 @@ function stripTrailingArticleEntity(text: string, entityContainer: unknown): str
     const start = Number(indices[0]);
     const end = Number(indices[1]);
     if (!Number.isInteger(start) || !Number.isInteger(end)) continue;
-    if (end !== text.length) continue;
-    return text.slice(0, start).trimEnd();
+    if (start < 0 || end <= start || end !== points.length) continue;
+    return points.slice(0, start).join('').trimEnd();
   }
 
   return text;
