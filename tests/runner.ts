@@ -12,6 +12,7 @@ import { runTierHygiene } from './tiers/tier_hygiene.test.ts';
 import { runTierGraphQL } from './tiers/tier_graphql.test.ts';
 import { runTierResolver } from './tiers/tier_resolver.test.ts';
 import { runTierArticle } from './tiers/tier_article.test.ts';
+import { runTierSite } from './tiers/tier_site.test.ts';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -51,6 +52,9 @@ async function main() {
   }
   if (!targetTier || targetTier === 'article') {
     tiersToRun.push({ name: 'Tier Article: Long-form Posts', run: runTierArticle });
+  }
+  if (!targetTier || targetTier === 'site') {
+    tiersToRun.push({ name: 'Tier Site: Landing Page Reveal Lifecycle', run: runTierSite });
   }
   if (!targetTier || targetTier === 'hygiene') {
     tiersToRun.push({ name: 'Tier Hygiene: Mechanical Repository Invariants', run: runTierHygiene });

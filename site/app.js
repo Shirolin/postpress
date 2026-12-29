@@ -223,28 +223,54 @@ for (const section of document.querySelectorAll('.hero, .sec, .close')) {
 }
 
 /**
- * Scroll 事件驱动，而不是 IntersectionObserver：后者在后台标签页里会被推迟投递，
- * 页面看着完成、实际每一块都还停在起始状态。这里只读几何，代价是每帧一次 rect。
+ * 事件驱动入场，而不是 IntersectionObserver 或后台轮询：后者在后台标签页里会推迟
+ * 投递或持续空转。只追踪尚未入场的节点，配合 visibilitychange / pageshow / load
+ * 补齐后台打开与延迟排版，全部入场后立即移除全部监听。
  */
-function reveal() {
-  const limit = window.innerHeight * 0.92;
-  for (const el of enters) {
-    if (el.classList.contains('is-in')) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.top < limit && rect.bottom > 0) el.classList.add('is-in');
-  }
+const pending = new Set(enters);
+let listenersAttached = false;
+
+function detachRevealListeners() {
+  if (!listenersAttached) return;
+  listenersAttached = false;
+  window.removeEventListener('scroll', reveal);
+  window.removeEventListener('resize', reveal);
+  window.removeEventListener('pageshow', reveal);
+  window.removeEventListener('load', reveal);
+  document.removeEventListener('visibilitychange', onVisibilityChange);
 }
 
-window.addEventListener('scroll', reveal, { passive: true });
-window.addEventListener('resize', reveal, { passive: true });
-reveal();
+function reveal() {
+  const limit = window.innerHeight * 0.92;
+  for (const el of pending) {
+    if (el.classList.contains('is-in')) {
+      pending.delete(el);
+      continue;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.top < limit && rect.bottom > 0) {
+      el.classList.add('is-in');
+      pending.delete(el);
+    }
+  }
+  if (pending.size === 0) detachRevealListeners();
+}
 
-// A tab that opens in the background delivers no scroll events and no frames, so
-// the first reveal is also polled. It stops as soon as every block has arrived.
-const poll = setInterval(() => {
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') reveal();
+}
+
+if (pending.size > 0) {
   reveal();
-  if (enters.every((el) => el.classList.contains('is-in'))) clearInterval(poll);
-}, 250);
+  if (pending.size > 0) {
+    listenersAttached = true;
+    window.addEventListener('scroll', reveal, { passive: true });
+    window.addEventListener('resize', reveal, { passive: true });
+    window.addEventListener('pageshow', reveal);
+    window.addEventListener('load', reveal);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+}
 
 renderThemeLabel();
 showMaterial(material);
