@@ -7561,6 +7561,103 @@ test('F31.5: the deferred scans pick up a post that was not there at startup', a
 });
 
 
+test('F32.1: popup #status-text exposes live-region semantics and cancels stale clear timers', async () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const popupHtml = fs.readFileSync(path.join(repoRoot, 'public', 'popup.html'), 'utf8');
+  assert.match(
+    popupHtml,
+    /<div[^>]*id="status-text"[^>]*role="status"[^>]*aria-live="polite"[^>]*aria-atomic="true"/,
+    'popup #status-text must declare role="status", aria-live="polite", and aria-atomic="true"'
+  );
+
+  // Rapid updates within 2500ms must cancel the first clear timer so the second
+  // announcement gets its full display/announcement window.
+  let triggerBtn: DomElement | null = null;
+  await withPopup(
+    { kind: 'no-receiver' },
+    async ({ status, locale, settle }) => {
+      assert.equal(status(), popupCopy('notOnX', locale));
+      await settle(1500);
+      assert.equal(status(), popupCopy('notOnX', locale));
+      triggerBtn!.click();
+      await settle(1500);
+      assert.equal(
+        status(),
+        popupCopy('notOnX', locale),
+        'the first 2500ms timer must have been cancelled by the second update'
+      );
+      await settle(1200);
+      assert.equal(status(), '', 'the second 2500ms timer clears the status once elapsed');
+    },
+    {
+      interact: (doc) => {
+        triggerBtn = doc.getElementById('btn-trigger-now');
+        triggerBtn!.click();
+      },
+    }
+  );
+});
+
+test('F32.2: clean modal exports announce localized completion in .status-region while staying is-quiet', async () => {
+  const t = getTranslation(resolveLocale(DEFAULT_CARD_CONFIG.locale));
+  const noop = () => {};
+
+  const copyHtml = await renderComponent('/src/content/ui/Controls.tsx', 'Controls', {
+    config: DEFAULT_CARD_CONFIG,
+    onChange: noop,
+    onExportCopy: noop,
+    onExportDownload: noop,
+    flash: 'copy',
+    statusMessage: '',
+  });
+  assert.ok(copyHtml.includes('class="status-row is-quiet"'), 'clean copy flash keeps is-quiet layout');
+  assert.ok(!copyHtml.includes('class="status-message'), 'clean copy flash renders no visible .status-message');
+  assert.ok(
+    copyHtml.includes(`<span class="sr-only">${t.copiedSuccess}</span>`),
+    'clean copy flash announces t.copiedSuccess inside .status-region'
+  );
+
+  const downloadHtml = await renderComponent('/src/content/ui/Controls.tsx', 'Controls', {
+    config: DEFAULT_CARD_CONFIG,
+    onChange: noop,
+    onExportCopy: noop,
+    onExportDownload: noop,
+    flash: 'download',
+    statusMessage: '',
+  });
+  assert.ok(downloadHtml.includes('class="status-row is-quiet"'), 'clean download flash keeps is-quiet layout');
+  assert.ok(!downloadHtml.includes('class="status-message'), 'clean download flash renders no visible .status-message');
+  assert.ok(
+    downloadHtml.includes(`<span class="sr-only">${t.downloadSuccess}</span>`),
+    'clean download flash announces t.downloadSuccess inside .status-region'
+  );
+});
+
+test('F32.3: landing page template encloses primary content in main#main and completes ARIA tablist', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const html = fs.readFileSync(path.join(repoRoot, 'site', 'template.html'), 'utf8');
+
+  const headerPos = html.indexOf('<header class="bar"');
+  const headerEndPos = html.indexOf('</header>');
+  const mainPos = html.indexOf('<main id="main">');
+  const mainEndPos = html.indexOf('</main>');
+  const h1Pos = html.indexOf('<h1>');
+  const studioPos = html.indexOf('id="studio"');
+  const closePos = html.indexOf('<section class="close"');
+  const footerPos = html.indexOf('<footer class="foot">');
+
+  assert.ok(headerPos > 0 && headerEndPos < mainPos, '<header class="bar"> must precede <main id="main">');
+  assert.ok(mainPos < h1Pos && h1Pos < mainEndPos, 'hero <h1> must sit inside <main id="main">');
+  assert.ok(mainPos < studioPos && studioPos < mainEndPos, '#studio must sit inside <main id="main">');
+  assert.ok(mainPos < closePos && closePos < mainEndPos, '<section class="close"> must sit inside <main id="main">');
+  assert.ok(mainEndPos < footerPos, '<footer class="foot"> must follow </main>');
+
+  assert.ok(html.includes('id="tab-article"') && html.includes('aria-controls="showcase-panel"') && html.includes('tabindex="0"'));
+  assert.ok(html.includes('id="tab-quad"') && html.includes('tabindex="-1"'));
+  assert.ok(html.includes('id="tab-grid20"'));
+  assert.ok(html.includes('<div id="showcase-panel" role="tabpanel" aria-labelledby="tab-article" tabindex="0">'));
+});
+
 // -------------------------------------------------------------
 // Test Execution Runner for Tier 1
 // -------------------------------------------------------------

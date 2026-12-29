@@ -187,30 +187,28 @@
   <body>
     <a class="skip" href="#main">본문으로 건너뛰기</a>
 
-    <div class="hero" id="top">
-      <div class="hero-left">
-        <header class="bar">
-          <a class="brand" href="#top" aria-label="PostPress">
-            <svg class="mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">
-              <rect x="3" y="3.75" width="18" height="10.5" rx="3" fill="#6CC59C" stroke="#1E5A44" stroke-width="1.5" />
-              <path d="M3.75 7.75V6.9A2.4 2.4 0 0 1 6.15 4.5H17.85A2.4 2.4 0 0 1 20.25 6.9V7.75Z" fill="#A6E2C6" />
-              <rect x="5.75" y="11" width="12.5" height="1.6" rx=".875" fill="#1E5A44" />
-              <g fill="#142019"><ellipse cx="9.5" cy="8.1" rx="1.4" ry="1.9" /><ellipse cx="14.5" cy="8.1" rx="1.4" ry="1.9" /></g>
-              <g fill="#fff"><circle cx="10" cy="7.25" r=".55" /><circle cx="15" cy="7.25" r=".55" /></g>
-              <path d="M7.5 11.75h9v7.5A1.75 1.75 0 0 1 14.75 21h-5.5A1.75 1.75 0 0 1 7.5 19.25Z" fill="#F8F8F5" stroke="#1E5A44" stroke-width="1.5" stroke-linejoin="round" />
-              <circle cx="10" cy="15.4" r="1.05" fill="#6CC59C" />
-              <g stroke="#6CC59C" stroke-width="1.3" stroke-linecap="round"><path d="M12.1 15.4h2.2" /><path d="M9.6 18.3h4.8" /></g>
-            </svg>
-            <span class="brand-name">PostPress</span>
-          </a>
-          <nav class="bar-nav" aria-label="페이지 탐색">
-            <a href="#thread">스레드</a>
-            <a href="#article">장문 글</a>
-            <a href="#privacy">개인정보</a>
-            <a href="#install">설치</a>
-          </nav>
-          <button class="lang" id="theme" type="button" aria-label="라이트 버전으로 전환">라이트</button>
-          <select class="lang lang-select" id="lang" aria-label="언어">
+    <header class="bar" id="top">
+      <a class="brand" href="#top" aria-label="PostPress">
+        <svg class="mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">
+          <rect x="3" y="3.75" width="18" height="10.5" rx="3" fill="#6CC59C" stroke="#1E5A44" stroke-width="1.5" />
+          <path d="M3.75 7.75V6.9A2.4 2.4 0 0 1 6.15 4.5H17.85A2.4 2.4 0 0 1 20.25 6.9V7.75Z" fill="#A6E2C6" />
+          <rect x="5.75" y="11" width="12.5" height="1.6" rx=".875" fill="#1E5A44" />
+          <g fill="#142019"><ellipse cx="9.5" cy="8.1" rx="1.4" ry="1.9" /><ellipse cx="14.5" cy="8.1" rx="1.4" ry="1.9" /></g>
+          <g fill="#fff"><circle cx="10" cy="7.25" r=".55" /><circle cx="15" cy="7.25" r=".55" /></g>
+          <path d="M7.5 11.75h9v7.5A1.75 1.75 0 0 1 14.75 21h-5.5A1.75 1.75 0 0 1 7.5 19.25Z" fill="#F8F8F5" stroke="#1E5A44" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="10" cy="15.4" r="1.05" fill="#6CC59C" />
+          <g stroke="#6CC59C" stroke-width="1.3" stroke-linecap="round"><path d="M12.1 15.4h2.2" /><path d="M9.6 18.3h4.8" /></g>
+        </svg>
+        <span class="brand-name">PostPress</span>
+      </a>
+      <nav class="bar-nav" aria-label="페이지 탐색">
+        <a href="#thread">스레드</a>
+        <a href="#article">장문 글</a>
+        <a href="#privacy">개인정보</a>
+        <a href="#install">설치</a>
+      </nav>
+      <button class="lang" id="theme" type="button" aria-label="라이트 버전으로 전환">라이트</button>
+      <select class="lang lang-select" id="lang" aria-label="언어">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
             <option value="zh-tw" data-href="../zh-tw/">繁體中文</option>
@@ -225,10 +223,13 @@
             <option value="tr" data-href="../tr/">Türkçe</option>
             <option value="uk" data-href="../uk/">Українська</option>
             <option value="id" data-href="../id/">Bahasa Indonesia</option>
-          </select>
-        </header>
+      </select>
+    </header>
 
-        <div class="hero-copy">
+    <main id="main">
+      <div class="hero">
+        <div class="hero-left">
+          <div class="hero-copy">
           <h1>모든 게시물을 카드로 복사하세요.</h1>
           <p class="hero-sub">
             번거로운 수동 자르기와 스크린샷은 이제 그만. 게시물의 버튼을 누르거나(Alt + C) 단일 게시물 또는 같은 작성자의 스레드를 선명한 3× 카드로 클립보드에 바로 복사해 어디든 붙여넣으세요. 12가지 테마 모두 사용자 기기에서 직접 렌더링됩니다.
@@ -314,9 +315,8 @@
           </p>
         </div>
       </div>
-    </div>
+      </div>
 
-    <main id="main">
       <section class="sec thread" id="thread">
         <div class="thread-text">
           <h2>스레드는 알아서 이어집니다.</h2>
@@ -402,21 +402,23 @@
         <div class="article-body">
           <figure class="article-figure">
             <div class="showcase-tabs" role="tablist" aria-label="레이아웃 샘플">
-              <button class="showcase-tab" type="button" role="tab" data-showcase="article" aria-selected="true">X 장문 글</button>
-              <button class="showcase-tab" type="button" role="tab" data-showcase="quad" aria-selected="false">무자르기 4컷</button>
-              <button class="showcase-tab" type="button" role="tab" data-showcase="grid20" aria-selected="false">20장 그리드</button>
+              <button class="showcase-tab" id="tab-article" type="button" role="tab" data-showcase="article" aria-selected="true" aria-controls="showcase-panel" tabindex="0">X 장문 글</button>
+              <button class="showcase-tab" id="tab-quad" type="button" role="tab" data-showcase="quad" aria-selected="false" aria-controls="showcase-panel" tabindex="-1">무자르기 4컷</button>
+              <button class="showcase-tab" id="tab-grid20" type="button" role="tab" data-showcase="grid20" aria-selected="false" aria-controls="showcase-panel" tabindex="-1">20장 그리드</button>
             </div>
-            <img
-              id="article-img"
-              class="drift"
-              data-card="article"
-              src="../assets/cards/article-midnight.webp"
-              alt="샘플 카드: 커버 사진, 머리말, 제목, 첫 문장이 포함된 X 장문 글 게시물."
-              width="1100"
-              height="1143"
-              loading="lazy"
-              decoding="async"
-            />
+            <div id="showcase-panel" role="tabpanel" aria-labelledby="tab-article" tabindex="0">
+              <img
+                id="article-img"
+                class="drift"
+                data-card="article"
+                src="../assets/cards/article-midnight.webp"
+                alt="샘플 카드: 커버 사진, 머리말, 제목, 첫 문장이 포함된 X 장문 글 게시물."
+                width="1100"
+                height="1143"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
           </figure>
           <div class="article-side">
             <p class="article-lead">
@@ -606,15 +608,15 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
           </p>
         </div>
       </section>
-    </main>
 
-    <section class="close" id="close">
-      <h2 class="close-line">다음 게시물은 종이처럼 담아보세요.</h2>
-      <div class="close-foot">
-        <p>한 번만 설치하면 모든 게시물 작업 막대에 자리 잡습니다. 클릭 한 번으로 클립보드에 담고 어디든 붙여넣으세요.</p>
-        <a class="btn btn-dark" href="https://chromewebstore.google.com/detail/mfmldbbkajimckojjgceehiackjpakai">Chrome 웹 스토어에서 추가</a>
-      </div>
-    </section>
+      <section class="close" id="close">
+        <h2 class="close-line">다음 게시물은 종이처럼 담아보세요.</h2>
+        <div class="close-foot">
+          <p>한 번만 설치하면 모든 게시물 작업 막대에 자리 잡습니다. 클릭 한 번으로 클립보드에 담고 어디든 붙여넣으세요.</p>
+          <a class="btn btn-dark" href="https://chromewebstore.google.com/detail/mfmldbbkajimckojjgceehiackjpakai">Chrome 웹 스토어에서 추가</a>
+        </div>
+      </section>
+    </main>
 
     <footer class="foot">
       <div class="foot-top">
