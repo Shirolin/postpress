@@ -10,11 +10,16 @@
  */
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { DomElement, DomDocument, DomImageElement, DomShadowRoot } from '../env/browser.ts';
 import { createChromeMock } from '../env/chrome.ts';
 import { cardRenderer, loadModule } from '../env/render.ts';
 import { createSuite } from '../env/harness.ts';
+
+import { getTabbableElements } from '../../src/content/ui/focusTrap.ts';
 
 import {
   THEMES,
@@ -813,6 +818,278 @@ test('Tier 3.19: the last answer seeds the next first frame, from every writer',
     if (savedChrome !== undefined) scope.chrome = savedChrome;
     else delete scope.chrome;
   }
+});
+
+// -------------------------------------------------------------
+// Interaction 8: Shadow DOM Focus Trap & Focus-Ring Contrast
+// -------------------------------------------------------------
+
+async function withKeyboardModal(
+  body: (env: {
+    doc: DomDocument;
+    shadow: any;
+    dialog: any;
+    trigger: DomElement;
+    fireKey: (key: string, init?: { shiftKey?: boolean }) => {
+      defaultPrevented: boolean;
+      propagationStopped: boolean;
+    };
+  }) => Promise<void>
+): Promise<void> {
+  const scope = globalThis as Record<string, any>;
+  const saved = {
+    chrome: scope.chrome,
+    document: scope.document,
+    window: scope.window,
+    HTMLElement: scope.HTMLElement,
+    customElements: scope.customElements,
+    ShadowRoot: scope.ShadowRoot,
+    getComputedStyle: scope.getComputedStyle,
+  };
+
+  const chromeMock = createChromeMock();
+  await chromeMock.storage.local.set({
+    post_to_card_user_prefs: { ...BASE_CONFIG, authorBlurHintDismissed: true },
+  });
+  scope.chrome = chromeMock;
+
+  const doc = new DomDocument();
+  const trigger = doc.createElement('button');
+  trigger.id = 'host-trigger';
+  doc.body.appendChild(trigger);
+  trigger.focus();
+
+  const windowListeners = new Map<string, Array<(evt: any) => void>>();
+  const win = {
+    addEventListener(type: string, cb: (evt: any) => void) {
+      const list = windowListeners.get(type) ?? [];
+      list.push(cb);
+      windowListeners.set(type, list);
+    },
+    removeEventListener(type: string, cb: (evt: any) => void) {
+      const list = windowListeners.get(type);
+      if (list) {
+        windowListeners.set(type, list.filter((item) => item !== cb));
+      }
+    },
+    dispatchEvent(evt: any) {
+      for (const cb of [...(windowListeners.get(evt.type) ?? [])]) {
+        cb(evt);
+      }
+    },
+    location: { origin: 'https://x.com', pathname: '/' },
+    innerWidth: 1200,
+    scrollY: 0,
+    scrollTo() {},
+    navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/140.0' },
+  };
+
+  scope.document = doc;
+  scope.window = win;
+  scope.HTMLElement = DomElement;
+  scope.customElements = doc.customElements;
+  scope.ShadowRoot = DomShadowRoot;
+
+  let closeCardModal: (() => void) | null = null;
+  try {
+    const { openCardModal: open, closeCardModal: close } = await loadModule('/src/content/container/element.ts');
+    closeCardModal = close;
+    const container = open(PRIVACY_THREAD);
+    // Allow deferred nextFrame focus and preference hydration to complete.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const shadow = container.shadow as any;
+    const dialog = shadow.querySelector('#post-to-card-dialog');
+    assert.ok(dialog, 'the modal dialog must be mounted');
+
+    const fireKey = (key: string, init: { shiftKey?: boolean } = {}) => {
+      const evt = {
+        type: 'keydown',
+        key,
+        shiftKey: init.shiftKey === true,
+        defaultPrevented: false,
+        propagationStopped: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        stopPropagation() {
+          this.propagationStopped = true;
+        },
+      };
+      win.dispatchEvent(evt);
+      return {
+        defaultPrevented: evt.defaultPrevented,
+        propagationStopped: evt.propagationStopped,
+      };
+    };
+
+    await body({ doc, shadow, dialog, trigger, fireKey });
+  } finally {
+    closeCardModal?.();
+    scope.document = saved.document;
+    scope.window = saved.window;
+    scope.HTMLElement = saved.HTMLElement;
+    scope.customElements = saved.customElements;
+    scope.ShadowRoot = saved.ShadowRoot;
+    if (saved.getComputedStyle !== undefined) scope.getComputedStyle = saved.getComputedStyle;
+    else delete scope.getComputedStyle;
+    if (saved.chrome !== undefined) scope.chrome = saved.chrome;
+    else delete scope.chrome;
+  }
+}
+
+test('Tier 3.20: Shift+Tab and Tab from the dialog container stay trapped inside the modal', async () => {
+  await withKeyboardModal(async ({ doc, dialog, fireKey }) => {
+    assert.equal(doc.activeElement, dialog, 'deferred initial focus lands on the dialog container');
+
+    const tabbables = getTabbableElements(dialog as unknown as HTMLElement);
+    assert.ok(tabbables.length >= 2, 'dialog has multiple visible tabbable controls');
+    const first = tabbables[0];
+    const last = tabbables[tabbables.length - 1];
+    assert.ok(first.classList.contains('modal-close-btn'), 'first tabbable control is the close button');
+
+    // Immediate Shift+Tab from dialog must wrap to the last visible control rather than escaping.
+    const backward = fireKey('Tab', { shiftKey: true });
+    assert.equal(backward.defaultPrevented, true, 'Shift+Tab from dialog must preventDefault');
+    assert.equal(doc.activeElement, last as unknown, 'Shift+Tab from dialog focuses the last visible control');
+
+    // Tab from the last visible control wraps back to the first visible control.
+    const wrapForward = fireKey('Tab');
+    assert.equal(wrapForward.defaultPrevented, true, 'Tab from last control must preventDefault');
+    assert.equal(doc.activeElement, first as unknown, 'Tab from last control wraps to the first control');
+
+    // Shift+Tab from the first visible control wraps back to the last visible control.
+    const wrapBackward = fireKey('Tab', { shiftKey: true });
+    assert.equal(wrapBackward.defaultPrevented, true, 'Shift+Tab from first control must preventDefault');
+    assert.equal(doc.activeElement, last as unknown, 'Shift+Tab from first control wraps to the last control');
+
+    // Tab directly from the dialog container enters the first visible control.
+    dialog.focus();
+    const forwardFromDialog = fireKey('Tab');
+    assert.equal(forwardFromDialog.defaultPrevented, true, 'Tab from dialog must preventDefault');
+    assert.equal(doc.activeElement, first as unknown, 'Tab from dialog focuses the first visible control');
+  });
+});
+
+test('Tier 3.21: focus trap skips hidden ancestors, tabindex="-1" radios, inert/aria-hidden, and hidden styles', async () => {
+  await withKeyboardModal(async ({ doc, shadow, dialog, fireKey }) => {
+    // `.more-body[hidden]` is collapsed by default, so `.support-link` anchors inside it must be excluded.
+    const moreBody = shadow.querySelector('.more-body');
+    assert.ok(moreBody && moreBody.hasAttribute('hidden'), '.more-body starts collapsed with [hidden]');
+    const supportLinks = Array.from(shadow.querySelectorAll('.support-link')) as any[];
+    assert.ok(supportLinks.length > 0, 'support links exist inside collapsed .more-body');
+
+    // Unselected roving-tabindex radio buttons carry tabindex="-1" and must be excluded.
+    const inactiveRadios = Array.from(shadow.querySelectorAll('[role="radio"][tabindex="-1"]')) as any[];
+    assert.ok(inactiveRadios.length > 0, 'roving radio groups have tabindex="-1" options');
+
+    const tabbables = getTabbableElements(dialog as unknown as HTMLElement) as unknown as any[];
+    for (const link of supportLinks) {
+      assert.equal(tabbables.includes(link), false, 'hidden .support-link must not be in tab cycle');
+    }
+    for (const radio of inactiveRadios) {
+      assert.equal(tabbables.includes(radio), false, 'tabindex="-1" radio must not be in tab cycle');
+    }
+
+    // Even when export actions are disabled, Tab from the last remaining visible control
+    // wraps cleanly to .modal-close-btn instead of landing on hidden .support-link anchors.
+    const exportButtons = Array.from(shadow.querySelectorAll('.export-actions button')) as any[];
+    assert.ok(exportButtons.length > 0, 'export buttons exist');
+    for (const btn of exportButtons) {
+      btn.disabled = true;
+    }
+
+    const updatedTabbables = getTabbableElements(dialog as unknown as HTMLElement) as unknown as any[];
+    const lastVisible = updatedTabbables[updatedTabbables.length - 1];
+    assert.equal(supportLinks.includes(lastVisible), false, 'last visible control is never a hidden support link');
+    assert.equal(exportButtons.includes(lastVisible), false, 'disabled export buttons are excluded');
+
+    lastVisible.focus();
+    const wrap = fireKey('Tab');
+    assert.equal(wrap.defaultPrevented, true);
+    assert.equal(doc.activeElement, updatedTabbables[0], 'Tab wraps from last visible control to .modal-close-btn');
+
+    // Verify [inert], [aria-hidden="true"], and getComputedStyle display:none / visibility:hidden filtering.
+    const inertWrapper = doc.createElement('div');
+    inertWrapper.setAttribute('inert', '');
+    const inertBtn = doc.createElement('button');
+    inertWrapper.appendChild(inertBtn);
+
+    const ariaHiddenWrapper = doc.createElement('div');
+    ariaHiddenWrapper.setAttribute('aria-hidden', 'true');
+    const ariaHiddenBtn = doc.createElement('button');
+    ariaHiddenWrapper.appendChild(ariaHiddenBtn);
+
+    const displayNoneWrapper = doc.createElement('div');
+    displayNoneWrapper.id = 'computed-display-none';
+    const displayNoneBtn = doc.createElement('button');
+    displayNoneWrapper.appendChild(displayNoneBtn);
+
+    const visibilityHiddenBtn = doc.createElement('button');
+    visibilityHiddenBtn.id = 'computed-visibility-hidden';
+
+    dialog.appendChild(inertWrapper);
+    dialog.appendChild(ariaHiddenWrapper);
+    dialog.appendChild(displayNoneWrapper);
+    dialog.appendChild(visibilityHiddenBtn);
+
+    (globalThis as Record<string, any>).getComputedStyle = (el: any) => ({
+      display: el === displayNoneWrapper ? 'none' : 'block',
+      visibility: el === visibilityHiddenBtn ? 'hidden' : 'visible',
+    });
+
+    const filtered = getTabbableElements(dialog as unknown as HTMLElement) as unknown as any[];
+    assert.equal(filtered.includes(inertBtn), false, '[inert] descendant must be excluded');
+    assert.equal(filtered.includes(ariaHiddenBtn), false, '[aria-hidden="true"] descendant must be excluded');
+    assert.equal(filtered.includes(displayNoneBtn), false, 'display: none ancestor descendant must be excluded');
+    assert.equal(filtered.includes(visibilityHiddenBtn), false, 'visibility: hidden element must be excluded');
+  });
+});
+
+test('Tier 3.22: Escape closes the modal and restores focus to the connected trigger element', async () => {
+  await withKeyboardModal(async ({ doc, trigger, fireKey }) => {
+    assert.ok(doc.querySelector('post-to-card-container'), 'modal is open');
+
+    const esc = fireKey('Escape');
+    assert.equal(esc.propagationStopped, true, 'Escape stops propagation');
+    assert.equal(doc.querySelector('post-to-card-container'), null, 'Escape closes the modal');
+    assert.equal(doc.activeElement, trigger, 'focus is restored to the trigger element on close');
+  });
+});
+
+test('Tier 3.23: focus-ring CSS tokens keep high contrast on failed primary buttons and unselected group items', () => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(dir, '../../src/content/styles/modal.css'), 'utf-8');
+
+  assert.ok(css.includes('--ptc-focus-ring: var(--ptc-accent);'), 'outer focus-ring token uses --ptc-accent');
+  assert.ok(css.includes('--ptc-focus-ring-inset: var(--ptc-on-accent);'), 'inset focus-ring token uses --ptc-on-accent');
+
+  // Unscoped `.btn-group-item:focus-visible` override must be removed so unselected items inherit the outer accent ring.
+  assert.equal(
+    /(?:^|\n)\.btn-group-item:focus-visible\s*\{/.test(css),
+    false,
+    'unscoped .btn-group-item:focus-visible override must not exist'
+  );
+
+  // `.btn-group-item.is-active:focus-visible` keeps the inset ring on the solid mint fill.
+  const activeGroupRule = /\.btn-group-item\.is-active:focus-visible\s*\{([^}]*)\}/.exec(css);
+  assert.ok(activeGroupRule, '.btn-group-item.is-active:focus-visible rule must exist');
+  assert.ok(
+    activeGroupRule[1].includes('var(--ptc-focus-ring-inset)'),
+    'active group item keeps inset focus ring'
+  );
+
+  // `.btn-primary:focus-visible` uses the outer accent ring (not inset --ptc-on-accent).
+  assert.ok(
+    css.includes('.btn-primary:focus-visible {\n  outline: 2px solid var(--ptc-focus-ring);\n  outline-offset: 2px;'),
+    '.btn-primary:focus-visible must use the outer 2px --ptc-focus-ring with 2px offset'
+  );
+
+  // Dialog container must remain excluded from :focus-visible rules.
+  assert.equal(
+    /#post-to-card-dialog:focus-visible/.test(css),
+    false,
+    '#post-to-card-dialog must not be added to :focus-visible selectors'
+  );
 });
 
 // -------------------------------------------------------------

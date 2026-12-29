@@ -881,13 +881,13 @@ function matchesCompoundChain(el: DomElement, member: string): boolean {
 }
 
 function matchSingleSelector(el: DomElement, selector: string): boolean {
-  // Handle pseudo-selectors like :not(...)
-  const notMatch = selector.match(/^(.*?):not\((.*?)\)$/);
+  // Handle chained pseudo-selectors like button:not([disabled]):not([tabindex="-1"])
+  const notMatch = selector.match(/^(.*):not\(([^()]*)\)$/);
   if (notMatch) {
     const base = notMatch[1].trim();
     const negated = notMatch[2].trim();
     if (base && !matchSingleSelector(el, base)) return false;
-    return !matchSingleSelector(el, negated);
+    return !matchesSelector(el, negated);
   }
 
   // Tokenize compound selector, e.g., article[data-testid="tweet"]
