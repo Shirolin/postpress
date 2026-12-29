@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -209,6 +212,7 @@
         <a href="#install">安裝</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="切換到淺色版">淺色</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="暫停背景動效">暫停</button>
       <select class="lang lang-select" id="lang" aria-label="語言">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -637,7 +641,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"zh-tw","themeLabel":{"light":"淺色","dark":"深色"},"themeAria":{"light":"切換到淺色版","dark":"切換到深色版"},"specCardAltTemplate":"{name}材質的卡片：實拍樣張渲染效果。","articleAlts":{"article":"範例卡片：一篇帶封面照、欄目、標題與首行文字的 X 長文貼文。","quad":"範例卡片：Gallery 材質下的四張 3:2 建築攝影，在 Fit 模式下零裁切完整對齊。","grid20":"範例卡片：單則帶 20 張照片的貼文，以四欄多列均衡排版。"},"materials":{"minimal":{"name":"極簡","note":"暖白紙面，沒有邊框線，只留排版本身。"},"midnight":{"name":"夜幕","note":"深墨底配淺字，夜間閱讀不刺眼。"},"glass":{"name":"液態玻璃","note":"半透明玻璃片，邊緣一道細光。"},"material":{"name":"質感 (MD3)","note":"Material 3 的色塊層次與圓角。"},"gallery":{"name":"藝廊","note":"牆標與左側裝幀線，像美術館的展籤。"},"darkroom":{"name":"暗房","note":"接觸印相：片號、留白、銀鹽的灰。"},"riso":{"name":"孔版","note":"螢光墨、錯位套印與紙張顆粒。"},"sumi":{"name":"水墨","note":"宣紙、淡墨與一枚朱砂印。"},"clay":{"name":"軟陶","note":"圓潤柔和，像手工捏塑而成。"},"terminal":{"name":"終端機","note":"等寬字體、掃描線與終端機綠。"},"receipt":{"name":"收據","note":"感熱紙、虛線與緊排的等寬小字。"},"brutalist":{"name":"粗野派","note":"3px 硬邊與螢光黃，實驗性風格。"}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"zh-tw","themeLabel":{"light":"淺色","dark":"深色"},"themeAria":{"light":"切換到淺色版","dark":"切換到深色版"},"motionLabel":{"pause":"暫停","resume":"播放"},"motionAria":{"pause":"暫停背景動效","resume":"播放背景動效"},"specCardAltTemplate":"{name}材質的卡片：實拍樣張渲染效果。","articleAlts":{"article":"範例卡片：一篇帶封面照、欄目、標題與首行文字的 X 長文貼文。","quad":"範例卡片：Gallery 材質下的四張 3:2 建築攝影，在 Fit 模式下零裁切完整對齊。","grid20":"範例卡片：單則帶 20 張照片的貼文，以四欄多列均衡排版。"},"materials":{"minimal":{"name":"極簡","note":"暖白紙面，沒有邊框線，只留排版本身。"},"midnight":{"name":"夜幕","note":"深墨底配淺字，夜間閱讀不刺眼。"},"glass":{"name":"液態玻璃","note":"半透明玻璃片，邊緣一道細光。"},"material":{"name":"質感 (MD3)","note":"Material 3 的色塊層次與圓角。"},"gallery":{"name":"藝廊","note":"牆標與左側裝幀線，像美術館的展籤。"},"darkroom":{"name":"暗房","note":"接觸印相：片號、留白、銀鹽的灰。"},"riso":{"name":"孔版","note":"螢光墨、錯位套印與紙張顆粒。"},"sumi":{"name":"水墨","note":"宣紙、淡墨與一枚朱砂印。"},"clay":{"name":"軟陶","note":"圓潤柔和，像手工捏塑而成。"},"terminal":{"name":"終端機","note":"等寬字體、掃描線與終端機綠。"},"receipt":{"name":"收據","note":"感熱紙、虛線與緊排的等寬小字。"},"brutalist":{"name":"粗野派","note":"3px 硬邊與螢光黃，實驗性風格。"}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

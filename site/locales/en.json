@@ -24,6 +24,12 @@
     "ariaToLight": "Switch to the light version",
     "ariaToDark": "Switch to the dark version"
   },
+  "motionToggle": {
+    "pause": "Pause",
+    "resume": "Resume",
+    "ariaPause": "Pause background motion",
+    "ariaResume": "Resume background motion"
+  },
   "hero": {
     "h1": "Copy any post as a card.",
     "sub": "Skip the manual crop-and-screenshot routine. Click the button on a post (or press Alt + C) to copy a single post or same-author thread as a crisp 3× card straight to your clipboard, ready to paste anywhere. Twelve materials, rendered entirely on your machine.",

@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Встановлення</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Перемкнути на світлу версію">Світла</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Пауза фонової анімації">Пауза</button>
       <select class="lang lang-select" id="lang" aria-label="Мова">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"uk","themeLabel":{"light":"Світла","dark":"Темна"},"themeAria":{"light":"Перемкнути на світлу версію","dark":"Перемкнути на темну версію"},"specCardAltTemplate":"Тема «{name}»: зразок поста у вигляді картки.","articleAlts":{"article":"Зразок картки: стаття X з обкладинкою, рубрикою, заголовком і першим рядком.","quad":"Зразок картки: чотири архітектурні фото 3:2 у темі «Галерея», вирівняні без обрізання в режимі «Цілком».","grid20":"Зразок картки: пост із 20 зображеннями, охайно розкладеними в 4 збалансовані ряди."},"materials":{"minimal":{"name":"Мінімалізм","note":"Теплий білий, без рамки — лише сама типографіка."},"midnight":{"name":"Опівніч","note":"Глибоке темне тло та світлий шрифт, зручно вночі."},"glass":{"name":"Рідке скло","note":"Напівпрозора пластина з тонким світлим краєм."},"material":{"name":"Material 3","note":"Тональні блоки та заокруглення Material 3."},"gallery":{"name":"Галерея","note":"Настінна табличка та лінія паспарту, як у музеї."},"darkroom":{"name":"Фотолабораторія","note":"Контактний відбиток: номери кадрів, поля, сріблястий сірий."},"riso":{"name":"Ризограф","note":"Флуоресцентні фарби, зміщений прогін, фактура паперу."},"sumi":{"name":"Сумі","note":"Рисовий папір, розведена туш, кіноварна печатка."},"clay":{"name":"Глина","note":"М’який і заокруглений стиль, немов виліплений вручну."},"terminal":{"name":"Термінал","note":"Моноширинний шрифт, скан-лінії, консольний зелений."},"receipt":{"name":"Чек","note":"Термопапір, пунктирні лінії, щільний моноширинний шрифт."},"brutalist":{"name":"Бруталізм","note":"Жорстка рамка 3px і неоново-жовтий. Експеримент."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"uk","themeLabel":{"light":"Світла","dark":"Темна"},"themeAria":{"light":"Перемкнути на світлу версію","dark":"Перемкнути на темну версію"},"motionLabel":{"pause":"Пауза","resume":"Запуск"},"motionAria":{"pause":"Пауза фонової анімації","resume":"Запуск фонової анімації"},"specCardAltTemplate":"Тема «{name}»: зразок поста у вигляді картки.","articleAlts":{"article":"Зразок картки: стаття X з обкладинкою, рубрикою, заголовком і першим рядком.","quad":"Зразок картки: чотири архітектурні фото 3:2 у темі «Галерея», вирівняні без обрізання в режимі «Цілком».","grid20":"Зразок картки: пост із 20 зображеннями, охайно розкладеними в 4 збалансовані ряди."},"materials":{"minimal":{"name":"Мінімалізм","note":"Теплий білий, без рамки — лише сама типографіка."},"midnight":{"name":"Опівніч","note":"Глибоке темне тло та світлий шрифт, зручно вночі."},"glass":{"name":"Рідке скло","note":"Напівпрозора пластина з тонким світлим краєм."},"material":{"name":"Material 3","note":"Тональні блоки та заокруглення Material 3."},"gallery":{"name":"Галерея","note":"Настінна табличка та лінія паспарту, як у музеї."},"darkroom":{"name":"Фотолабораторія","note":"Контактний відбиток: номери кадрів, поля, сріблястий сірий."},"riso":{"name":"Ризограф","note":"Флуоресцентні фарби, зміщений прогін, фактура паперу."},"sumi":{"name":"Сумі","note":"Рисовий папір, розведена туш, кіноварна печатка."},"clay":{"name":"Глина","note":"М’який і заокруглений стиль, немов виліплений вручну."},"terminal":{"name":"Термінал","note":"Моноширинний шрифт, скан-лінії, консольний зелений."},"receipt":{"name":"Чек","note":"Термопапір, пунктирні лінії, щільний моноширинний шрифт."},"brutalist":{"name":"Бруталізм","note":"Жорстка рамка 3px і неоново-жовтий. Експеримент."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

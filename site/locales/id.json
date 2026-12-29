@@ -24,6 +24,12 @@
     "ariaToLight": "Ganti ke versi terang",
     "ariaToDark": "Ganti ke versi gelap"
   },
+  "motionToggle": {
+    "pause": "Jeda",
+    "resume": "Lanjut",
+    "ariaPause": "Jeda gerakan latar belakang",
+    "ariaResume": "Lanjut gerakan latar belakang"
+  },
   "hero": {
     "h1": "Salin postingan apa pun sebagai kartu.",
     "sub": "Lewati repotnya memotong dan menangkap layar manual. Klik tombol di postingan (atau tekan Alt + C) untuk menyalin satu postingan atau utas penulis yang sama sebagai kartu 3× tajam langsung ke papan klip. Dua belas tema, seluruhnya dirender di perangkat Anda.",

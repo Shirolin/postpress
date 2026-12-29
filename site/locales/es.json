@@ -24,6 +24,12 @@
     "ariaToLight": "Cambiar a la versión clara",
     "ariaToDark": "Cambiar a la versión oscura"
   },
+  "motionToggle": {
+    "pause": "Pausar",
+    "resume": "Reanudar",
+    "ariaPause": "Pausar el movimiento de fondo",
+    "ariaResume": "Reanudar el movimiento de fondo"
+  },
   "hero": {
     "h1": "Copia cualquier post como tarjeta.",
     "sub": "Olvídate de recortar y hacer capturas a mano. Pulsa el botón de un post (o Alt + C) para copiar un post suelto o un hilo del mismo autor como tarjeta 3× nítida directo al portapapeles. Doce estilos, renderizados por completo en tu equipo.",

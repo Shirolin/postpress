@@ -3457,7 +3457,7 @@ async function footerSwitches(
 ): Promise<{ labels: string[]; groupPresent: boolean }> {
   const html = await renderControls({ threadData });
   const footer = html.match(
-    /<section class="control-section">\s*<span class="control-label"><span>Card Footer<\/span><\/span>([\s\S]*?)<\/section>/
+    /<section class="control-section">\s*<h2 class="control-label"><span>Card Footer<\/span><\/h2>([\s\S]*?)<\/section>/
   );
   return {
     labels: footer
@@ -6248,7 +6248,7 @@ test('F36.14: the canvas is a first-screen section, not a disclosure item', asyn
 
   assert.match(
     html,
-    /<section class="control-section">\s*<span class="control-label"><span>Output Canvas<\/span><\/span>/,
+    /<section class="control-section">\s*<h2 class="control-label"><span>Output Canvas<\/span><\/h2>/,
     'the canvas leads with its own top-level heading'
   );
   assert.ok(
@@ -7828,6 +7828,43 @@ test('F32.3: landing page template encloses primary content in main#main and com
   assert.ok(html.includes('id="tab-quad"') && html.includes('tabindex="-1"'));
   assert.ok(html.includes('id="tab-grid20"'));
   assert.ok(html.includes('<div id="showcase-panel" role="tabpanel" aria-labelledby="tab-article" tabindex="0">'));
+});
+
+test('F32.4: extension modal, controls, and popup expose native headings and site dark comment meets AA contrast', async () => {
+  const modalHtml = await renderComponent('/src/content/ui/Modal.tsx', 'Modal', {
+    onClose: () => {},
+    locale: 'en',
+    children: null,
+  });
+  assert.match(
+    modalHtml,
+    /<div[^>]*id="post-to-card-dialog"[^>]*aria-labelledby="post-to-card-title"/,
+    'dialog must reference its native h1 title via aria-labelledby'
+  );
+  assert.match(
+    modalHtml,
+    /<h1[^>]*id="post-to-card-title"[^>]*class="modal-brand-name"/,
+    'modal brand title must render as a native <h1>'
+  );
+
+  const controlsHtml = await renderControls();
+  assert.doesNotMatch(
+    controlsHtml,
+    /<span[^>]*class="control-label"/,
+    'Controls must not render .control-label section headers as <span>'
+  );
+  const h2Matches = controlsHtml.match(/<h2[^>]*class="control-label"/g) ?? [];
+  assert.ok(h2Matches.length >= 9, `Controls must render .control-label headings as <h2> (found ${h2Matches.length})`);
+
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const popupHtml = fs.readFileSync(path.join(repoRoot, 'public', 'popup.html'), 'utf8');
+  assert.match(popupHtml, /<h1 class="brand-title">/, 'popup brand title must render as <h1>');
+  assert.doesNotMatch(popupHtml, /<span class="brand-title">/, 'popup brand title must not render as <span>');
+
+  const siteCss = fs.readFileSync(path.join(repoRoot, 'site', 'styles.css'), 'utf8');
+  assert.match(siteCss, /:root\s*\{[\s\S]*?--code-comment:\s*#7c8a82;/, 'dark-theme --code-comment must use #7c8a82 (>= 4.5:1 on #0a0f0c)');
+  assert.match(siteCss, /\.js \.drift\s*\{/, '.drift animation must be scoped to .js');
+  assert.match(siteCss, /html\[data-motion='paused'\] \.drift\s*\{\s*animation-play-state:\s*paused;/, 'paused motion state must pause .drift');
 });
 
 // -------------------------------------------------------------

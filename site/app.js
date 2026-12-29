@@ -91,6 +91,44 @@ if (themeButton) {
   });
 }
 
+/* ---------------------------------------------------------------- 动效开关 */
+
+const motionButton = document.getElementById('motion');
+
+function isMotionPaused() {
+  return document.documentElement.dataset.motion === 'paused';
+}
+
+function renderMotionLabel() {
+  if (!motionButton) return;
+  const paused = isMotionPaused();
+  const labels = i18n.motionLabel || { pause: 'Pause', resume: 'Resume' };
+  const arias = i18n.motionAria || {
+    pause: 'Pause background motion',
+    resume: 'Resume background motion',
+  };
+  motionButton.textContent = paused ? labels.resume : labels.pause;
+  motionButton.setAttribute('aria-pressed', String(paused));
+  motionButton.setAttribute('aria-label', paused ? arias.resume : arias.pause);
+}
+
+function setMotionPaused(paused) {
+  if (paused) document.documentElement.dataset.motion = 'paused';
+  else delete document.documentElement.dataset.motion;
+  try {
+    localStorage.setItem('pp-motion', paused ? 'paused' : 'running');
+  } catch {
+    /* 存不下也不影响这次切换 */
+  }
+  renderMotionLabel();
+}
+
+if (motionButton) {
+  motionButton.addEventListener('click', () => {
+    setMotionPaused(!isMotionPaused());
+  });
+}
+
 /* ------------------------------------------------------------ 材质样张 & 展示标签 */
 
 const specimenImg = document.getElementById('specimen-img');
@@ -294,4 +332,5 @@ if (pending.size > 0) {
 }
 
 renderThemeLabel();
+renderMotionLabel();
 showMaterial(material);

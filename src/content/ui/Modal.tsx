@@ -244,7 +244,7 @@ export function Modal({ isOpen = true, locale, summary, onClose, banner, childre
         onClick={handleDialogClick}
         role="dialog"
         aria-modal="true"
-        aria-label={t.brandName}
+        aria-labelledby="post-to-card-title"
         // The panel is rendered inside the page's own document, so without this
         // the browser and a screen reader take the interface for whatever
         // language X is in. It also decides where CJK punctuation gets its width.
@@ -266,7 +266,7 @@ export function Modal({ isOpen = true, locale, summary, onClose, banner, childre
               dangerouslySetInnerHTML={{ __html: brandMarkSvg(19, 'color') }}
               aria-hidden="true"
             />
-            <span class="modal-brand-name">{t.brandName}</span>
+            <h1 id="post-to-card-title" class="modal-brand-name">{t.brandName}</h1>
             {summary && <span class="modal-header-summary">{summary}</span>}
           </div>
           <button

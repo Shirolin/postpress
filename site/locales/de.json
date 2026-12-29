@@ -24,6 +24,12 @@
     "ariaToLight": "Zur hellen Ansicht wechseln",
     "ariaToDark": "Zur dunklen Ansicht wechseln"
   },
+  "motionToggle": {
+    "pause": "Pausieren",
+    "resume": "Fortsetzen",
+    "ariaPause": "Hintergrundbewegung pausieren",
+    "ariaResume": "Hintergrundbewegung fortsetzen"
+  },
   "hero": {
     "h1": "Jeden Post als Karte kopieren.",
     "sub": "Schluss mit manuellem Zuschneiden und Screenshots. Ein Klick auf den Button am Post (oder Alt + C) kopiert einen einzelnen Post oder einen Thread desselben Autors als gestochen scharfe 3×-Karte direkt in die Zwischenablage. Zwölf Designs, komplett lokal auf deinem Gerät gerendert.",

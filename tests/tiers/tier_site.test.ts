@@ -129,6 +129,10 @@ interface HarnessOptions {
   rects: MockRect[];
   innerHeight?: number;
   visibilityState?: 'visible' | 'hidden';
+  initialDataset?: Record<string, string>;
+  i18n?: Record<string, unknown>;
+  withMotionButton?: boolean;
+  localStorageThrows?: boolean;
 }
 
 function mountSiteApp(options: HarnessOptions) {
@@ -141,6 +145,25 @@ function mountSiteApp(options: HarnessOptions) {
 
   const windowListeners = createListenerRegistry();
   const documentListeners = createListenerRegistry();
+  const motionButtonListeners = createListenerRegistry();
+  const motionButton = options.withMotionButton
+    ? {
+        textContent: '',
+        attributes: new Map<string, string>(),
+        setAttribute(name: string, value: string) {
+          this.attributes.set(name, value);
+        },
+        getAttribute(name: string) {
+          return this.attributes.get(name) ?? null;
+        },
+        addEventListener: motionButtonListeners.addEventListener,
+        click() {
+          motionButtonListeners.dispatch('click');
+        },
+      }
+    : null;
+  const i18nEl = options.i18n ? { textContent: JSON.stringify(options.i18n) } : null;
+  const storage = new Map<string, string>();
 
   let setIntervalCalls = 0;
   let setTimeoutCalls = 0;
@@ -148,10 +171,12 @@ function mountSiteApp(options: HarnessOptions) {
   const documentObj = {
     documentElement: {
       classList: new MockClassList(),
-      dataset: {} as Record<string, string>,
+      dataset: { ...(options.initialDataset ?? {}) } as Record<string, string>,
     },
     visibilityState: options.visibilityState ?? 'visible',
-    getElementById() {
+    getElementById(id: string) {
+      if (id === 'motion') return motionButton;
+      if (id === 'pp-i18n') return i18nEl;
       return null;
     },
     querySelector() {
@@ -178,8 +203,14 @@ function mountSiteApp(options: HarnessOptions) {
     window: windowObj,
     location: { href: 'https://example.test/', search: '', hash: '' },
     localStorage: {
-      getItem: () => null,
-      setItem: () => {},
+      getItem: (key: string) => {
+        if (options.localStorageThrows) throw new Error('blocked');
+        return storage.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        if (options.localStorageThrows) throw new Error('blocked');
+        storage.set(key, value);
+      },
     },
     Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
     setInterval: () => {
@@ -202,6 +233,8 @@ function mountSiteApp(options: HarnessOptions) {
     windowObj,
     windowListeners,
     documentListeners,
+    motionButton,
+    storage,
     getSetIntervalCalls: () => setIntervalCalls,
     getSetTimeoutCalls: () => setTimeoutCalls,
   };
@@ -327,6 +360,54 @@ test('site.5: listener registration is skipped when no revealable elements remai
   assert.equal(allVisibleEnv.elements[1].classList.contains('is-in'), true);
   assert.equal(allVisibleEnv.windowListeners.addCalls.length, 0);
   assert.equal(allVisibleEnv.documentListeners.addCalls.length, 0);
+});
+
+test('site.6: #motion toggles data-motion="paused", aria-pressed, localized labels, and persists safely', () => {
+  const i18n = {
+    motionLabel: { pause: '暂停', resume: '播放' },
+    motionAria: { pause: '暂停背景动效', resume: '播放背景动效' },
+  };
+  const env = mountSiteApp({
+    innerHeight: 900,
+    rects: [],
+    withMotionButton: true,
+    i18n,
+  });
+
+  assert.ok(env.motionButton);
+  assert.equal(env.documentObj.documentElement.dataset.motion, undefined);
+  assert.equal(env.motionButton.textContent, '暂停');
+  assert.equal(env.motionButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(env.motionButton.getAttribute('aria-label'), '暂停背景动效');
+
+  env.motionButton.click();
+  assert.equal(env.documentObj.documentElement.dataset.motion, 'paused');
+  assert.equal(env.storage.get('pp-motion'), 'paused');
+  assert.equal(env.motionButton.textContent, '播放');
+  assert.equal(env.motionButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(env.motionButton.getAttribute('aria-label'), '播放背景动效');
+
+  env.motionButton.click();
+  assert.equal(env.documentObj.documentElement.dataset.motion, undefined);
+  assert.equal(env.storage.get('pp-motion'), 'running');
+  assert.equal(env.motionButton.textContent, '暂停');
+  assert.equal(env.motionButton.getAttribute('aria-pressed'), 'false');
+  assert.equal(env.motionButton.getAttribute('aria-label'), '暂停背景动效');
+
+  const restoredEnv = mountSiteApp({
+    innerHeight: 900,
+    rects: [],
+    withMotionButton: true,
+    initialDataset: { motion: 'paused' },
+    localStorageThrows: true,
+    i18n,
+  });
+  assert.ok(restoredEnv.motionButton);
+  assert.equal(restoredEnv.motionButton.getAttribute('aria-pressed'), 'true');
+  assert.equal(restoredEnv.motionButton.textContent, '播放');
+  restoredEnv.motionButton.click();
+  assert.equal(restoredEnv.documentObj.documentElement.dataset.motion, undefined);
+  assert.equal(restoredEnv.motionButton.getAttribute('aria-pressed'), 'false');
 });
 
 export function runTierSite() {

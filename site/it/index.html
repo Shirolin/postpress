@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Installa</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Passa alla versione chiara">Chiaro</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Metti in pausa il movimento di sfondo">Pausa</button>
       <select class="lang lang-select" id="lang" aria-label="Lingua">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"it","themeLabel":{"light":"Chiaro","dark":"Scuro"},"themeAria":{"light":"Passa alla versione chiara","dark":"Passa alla versione scura"},"specCardAltTemplate":"Stile {name}: esempio di post renderizzato come card.","articleAlts":{"article":"Card di esempio: un Articolo X con foto di copertina, occhiello, titolo e prima riga.","quad":"Card di esempio: quattro fotografie di architettura 3:2 in Galleria, allineate senza ritagli in modalità Adatta.","grid20":"Card di esempio: un post con 20 immagini impaginato con ordine in 4 colonne bilanciate."},"materials":{"minimal":{"name":"Minimal","note":"Bianco caldo, nessuna cornice, solo tipografia."},"midnight":{"name":"Mezzanotte","note":"Fondo scuro e caratteri chiari, riposante di notte."},"glass":{"name":"Vetro liquido","note":"Lastra traslucida con un sottile bordo illuminato."},"material":{"name":"Material 3","note":"Blocchi tonali e angoli arrotondati Material 3."},"gallery":{"name":"Galleria","note":"Targhetta da parete e filetto di montaggio, come al museo."},"darkroom":{"name":"Camera oscura","note":"Provino a contatto: numeri di fotogramma, margini, grigio argento."},"riso":{"name":"Riso","note":"Inchiostri fluo, fuori registro e grana della carta."},"sumi":{"name":"Sumi","note":"Carta di riso, inchiostro diluito e sigillo vermiglio."},"clay":{"name":"Argilla","note":"Morbido e arrotondato, come modellato a mano."},"terminal":{"name":"Terminale","note":"Monospazio, righe di scansione, verde console."},"receipt":{"name":"Scontrino","note":"Carta termica, tratteggi e monospazio compatto."},"brutalist":{"name":"Brutalista","note":"Cornice rigida 3px e giallo fluo. Sperimentale."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"it","themeLabel":{"light":"Chiaro","dark":"Scuro"},"themeAria":{"light":"Passa alla versione chiara","dark":"Passa alla versione scura"},"motionLabel":{"pause":"Pausa","resume":"Riprendi"},"motionAria":{"pause":"Metti in pausa il movimento di sfondo","resume":"Riprendi il movimento di sfondo"},"specCardAltTemplate":"Stile {name}: esempio di post renderizzato come card.","articleAlts":{"article":"Card di esempio: un Articolo X con foto di copertina, occhiello, titolo e prima riga.","quad":"Card di esempio: quattro fotografie di architettura 3:2 in Galleria, allineate senza ritagli in modalità Adatta.","grid20":"Card di esempio: un post con 20 immagini impaginato con ordine in 4 colonne bilanciate."},"materials":{"minimal":{"name":"Minimal","note":"Bianco caldo, nessuna cornice, solo tipografia."},"midnight":{"name":"Mezzanotte","note":"Fondo scuro e caratteri chiari, riposante di notte."},"glass":{"name":"Vetro liquido","note":"Lastra traslucida con un sottile bordo illuminato."},"material":{"name":"Material 3","note":"Blocchi tonali e angoli arrotondati Material 3."},"gallery":{"name":"Galleria","note":"Targhetta da parete e filetto di montaggio, come al museo."},"darkroom":{"name":"Camera oscura","note":"Provino a contatto: numeri di fotogramma, margini, grigio argento."},"riso":{"name":"Riso","note":"Inchiostri fluo, fuori registro e grana della carta."},"sumi":{"name":"Sumi","note":"Carta di riso, inchiostro diluito e sigillo vermiglio."},"clay":{"name":"Argilla","note":"Morbido e arrotondato, come modellato a mano."},"terminal":{"name":"Terminale","note":"Monospazio, righe di scansione, verde console."},"receipt":{"name":"Scontrino","note":"Carta termica, tratteggi e monospazio compatto."},"brutalist":{"name":"Brutalista","note":"Cornice rigida 3px e giallo fluo. Sperimentale."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

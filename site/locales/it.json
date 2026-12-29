@@ -24,6 +24,12 @@
     "ariaToLight": "Passa alla versione chiara",
     "ariaToDark": "Passa alla versione scura"
   },
+  "motionToggle": {
+    "pause": "Pausa",
+    "resume": "Riprendi",
+    "ariaPause": "Metti in pausa il movimento di sfondo",
+    "ariaResume": "Riprendi il movimento di sfondo"
+  },
   "hero": {
     "h1": "Copia ogni post come una card.",
     "sub": "Basta ritagli manuali e screenshot. Clicca il pulsante su un post (o premi Alt + C) per copiare un singolo post o un thread dello stesso autore come nitida card 3× negli appunti, pronta da incollare ovunque. Dodici stili, renderizzati interamente sul tuo computer.",

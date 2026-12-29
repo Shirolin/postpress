@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Pasang</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Ganti ke versi terang">Terang</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Jeda gerakan latar belakang">Jeda</button>
       <select class="lang lang-select" id="lang" aria-label="Bahasa">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"id","themeLabel":{"light":"Terang","dark":"Gelap"},"themeAria":{"light":"Ganti ke versi terang","dark":"Ganti ke versi gelap"},"specCardAltTemplate":"Tema {name}: contoh postingan yang dirender sebagai kartu.","articleAlts":{"article":"Contoh kartu: postingan Artikel X dengan foto sampul, rubrik, judul, dan baris pembuka.","quad":"Contoh kartu: empat foto arsitektur 3:2 dalam tema Galeri, sejajar tanpa terpotong di mode Utuh.","grid20":"Contoh kartu: postingan 20 gambar yang ditata rapi dalam 4 kolom seimbang."},"materials":{"minimal":{"name":"Minimal","note":"Putih hangat, tanpa bingkai, hanya tipografi murni."},"midnight":{"name":"Tengah malam","note":"Dasar gelap dengan huruf terang, nyaman di malam hari."},"glass":{"name":"Kaca cair","note":"Panel tembus pandang dengan tepi bercahaya tipis."},"material":{"name":"Material 3","note":"Blok warna tonal dan sudut khas Material 3."},"gallery":{"name":"Galeri","note":"Label dinding dan garis pasang layaknya di museum."},"darkroom":{"name":"Kamar gelap","note":"Lembar kontak: nomor bingkai, margin, abu-abu perak."},"riso":{"name":"Riso","note":"Tinta neon, cetak sedikit meleset, tekstur kertas."},"sumi":{"name":"Sumi","note":"Kertas beras, tinta encer, cap merah menyala."},"clay":{"name":"Tanah liat","note":"Membulat dan lembut, seperti dibentuk dengan tangan."},"terminal":{"name":"Terminal","note":"Font monospace, garis pindai, hijau konsol."},"receipt":{"name":"Struk","note":"Kertas termal, garis putus-putus, monospace rapat."},"brutalist":{"name":"Brutalis","note":"Bingkai tegas 3px dan kuning neon. Eksperimental."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"id","themeLabel":{"light":"Terang","dark":"Gelap"},"themeAria":{"light":"Ganti ke versi terang","dark":"Ganti ke versi gelap"},"motionLabel":{"pause":"Jeda","resume":"Lanjut"},"motionAria":{"pause":"Jeda gerakan latar belakang","resume":"Lanjut gerakan latar belakang"},"specCardAltTemplate":"Tema {name}: contoh postingan yang dirender sebagai kartu.","articleAlts":{"article":"Contoh kartu: postingan Artikel X dengan foto sampul, rubrik, judul, dan baris pembuka.","quad":"Contoh kartu: empat foto arsitektur 3:2 dalam tema Galeri, sejajar tanpa terpotong di mode Utuh.","grid20":"Contoh kartu: postingan 20 gambar yang ditata rapi dalam 4 kolom seimbang."},"materials":{"minimal":{"name":"Minimal","note":"Putih hangat, tanpa bingkai, hanya tipografi murni."},"midnight":{"name":"Tengah malam","note":"Dasar gelap dengan huruf terang, nyaman di malam hari."},"glass":{"name":"Kaca cair","note":"Panel tembus pandang dengan tepi bercahaya tipis."},"material":{"name":"Material 3","note":"Blok warna tonal dan sudut khas Material 3."},"gallery":{"name":"Galeri","note":"Label dinding dan garis pasang layaknya di museum."},"darkroom":{"name":"Kamar gelap","note":"Lembar kontak: nomor bingkai, margin, abu-abu perak."},"riso":{"name":"Riso","note":"Tinta neon, cetak sedikit meleset, tekstur kertas."},"sumi":{"name":"Sumi","note":"Kertas beras, tinta encer, cap merah menyala."},"clay":{"name":"Tanah liat","note":"Membulat dan lembut, seperti dibentuk dengan tangan."},"terminal":{"name":"Terminal","note":"Font monospace, garis pindai, hijau konsol."},"receipt":{"name":"Struk","note":"Kertas termal, garis putus-putus, monospace rapat."},"brutalist":{"name":"Brutalis","note":"Bingkai tegas 3px dan kuning neon. Eksperimental."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

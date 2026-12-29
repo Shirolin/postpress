@@ -24,6 +24,12 @@
     "ariaToLight": "Mudar para a versão clara",
     "ariaToDark": "Mudar para a versão escura"
   },
+  "motionToggle": {
+    "pause": "Pausar",
+    "resume": "Retomar",
+    "ariaPause": "Pausar o movimento de fundo",
+    "ariaResume": "Retomar o movimento de fundo"
+  },
   "hero": {
     "h1": "Copie qualquer post como um cartão.",
     "sub": "Dispense recortes manuais e prints de tela. Clique no botão do post (ou pressione Alt + C) para copiar um post único ou thread do mesmo autor como um cartão 3× nítido direto para a área de transferência. Doze estilos, renderizados inteiramente no seu computador.",

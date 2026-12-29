@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Install</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Switch to the light version">Light</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Pause background motion">Pause</button>
       <select class="lang lang-select" id="lang" aria-label="Language">
             <option value="en" data-href="./" selected>English</option>
             <option value="zh" data-href="./zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"en","themeLabel":{"light":"Light","dark":"Dark"},"themeAria":{"light":"Switch to the light version","dark":"Switch to the dark version"},"specCardAltTemplate":"{name} material: sample post rendered as a card.","articleAlts":{"article":"Sample card: an X Article post with its cover photograph, kicker, title and opening line.","quad":"Sample card: four 3:2 architectural photographs mounted in Gallery with zero cropping in Fit mode.","grid20":"Sample card: a 20-image post laid out cleanly in 4-column balanced rows."},"materials":{"minimal":{"name":"Minimal","note":"Warm white, no frame, nothing but the typesetting."},"midnight":{"name":"Midnight","note":"A deep ground with pale type, easy at night."},"glass":{"name":"Liquid Glass","note":"A translucent pane with a thin lit edge."},"material":{"name":"Material 3","note":"Material 3 tonal blocks and corners."},"gallery":{"name":"Gallery","note":"A wall label and a mounting rule, like a museum caption."},"darkroom":{"name":"Darkroom","note":"A contact print: frame numbers, margins, silver grey."},"riso":{"name":"Riso","note":"Fluorescent inks, a misregistered pass, paper grain."},"sumi":{"name":"Sumi","note":"Rice paper, diluted ink, a cinnabar seal."},"clay":{"name":"Clay","note":"Rounded and soft, as if pressed by hand."},"terminal":{"name":"Terminal","note":"Monospace, scanlines, console green."},"receipt":{"name":"Receipt","note":"Thermal paper, dashed rules, tight monospace."},"brutalist":{"name":"Brutalist","note":"A 3px hard frame and fluorescent yellow. Experimental."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"en","themeLabel":{"light":"Light","dark":"Dark"},"themeAria":{"light":"Switch to the light version","dark":"Switch to the dark version"},"motionLabel":{"pause":"Pause","resume":"Resume"},"motionAria":{"pause":"Pause background motion","resume":"Resume background motion"},"specCardAltTemplate":"{name} material: sample post rendered as a card.","articleAlts":{"article":"Sample card: an X Article post with its cover photograph, kicker, title and opening line.","quad":"Sample card: four 3:2 architectural photographs mounted in Gallery with zero cropping in Fit mode.","grid20":"Sample card: a 20-image post laid out cleanly in 4-column balanced rows."},"materials":{"minimal":{"name":"Minimal","note":"Warm white, no frame, nothing but the typesetting."},"midnight":{"name":"Midnight","note":"A deep ground with pale type, easy at night."},"glass":{"name":"Liquid Glass","note":"A translucent pane with a thin lit edge."},"material":{"name":"Material 3","note":"Material 3 tonal blocks and corners."},"gallery":{"name":"Gallery","note":"A wall label and a mounting rule, like a museum caption."},"darkroom":{"name":"Darkroom","note":"A contact print: frame numbers, margins, silver grey."},"riso":{"name":"Riso","note":"Fluorescent inks, a misregistered pass, paper grain."},"sumi":{"name":"Sumi","note":"Rice paper, diluted ink, a cinnabar seal."},"clay":{"name":"Clay","note":"Rounded and soft, as if pressed by hand."},"terminal":{"name":"Terminal","note":"Monospace, scanlines, console green."},"receipt":{"name":"Receipt","note":"Thermal paper, dashed rules, tight monospace."},"brutalist":{"name":"Brutalist","note":"A 3px hard frame and fluorescent yellow. Experimental."}}}</script>
     <script src="./app.js" defer></script>
   </body>
 </html>

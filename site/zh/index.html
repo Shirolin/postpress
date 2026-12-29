@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -209,6 +212,7 @@
         <a href="#install">安装</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="切换到浅色版">浅色</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="暂停背景动效">暂停</button>
       <select class="lang lang-select" id="lang" aria-label="语言">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/" selected>简体中文</option>
@@ -637,7 +641,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"zh","themeLabel":{"light":"浅色","dark":"深色"},"themeAria":{"light":"切换到浅色版","dark":"切换到深色版"},"specCardAltTemplate":"{name}材质的卡片：实拍样张渲染效果。","articleAlts":{"article":"示例卡片：一条带 X 长文的推文，上方是横版封面照片，下方是长文标题与导语。","quad":"示例卡片：Gallery 材质下的四张 3:2 建筑摄影，在 Fit 模式下零裁切完整对齐。","grid20":"示例卡片：单条推文携带 20 张照片，按四列多行均衡铺排。"},"materials":{"minimal":{"name":"极简","note":"暖白纸面，没有边框线，只留排版自身。"},"midnight":{"name":"夜幕","note":"深墨底、浅字，夜里读也不刺眼。"},"glass":{"name":"液态玻璃","note":"半透明玻璃片，边缘一道细光。"},"material":{"name":"质感","note":"MD3 的色块层次与圆角。"},"gallery":{"name":"画廊","note":"墙标与左侧装帧线，像美术馆的展签。"},"darkroom":{"name":"暗房","note":"接触印相：片号、留白、银盐的灰。"},"riso":{"name":"孔版","note":"荧光墨、错位套印、纸的颗粒。"},"sumi":{"name":"水墨","note":"宣纸、淡墨、一枚朱砂印。"},"clay":{"name":"软陶","note":"圆角、软过渡，像捏出来的。"},"terminal":{"name":"终端","note":"等宽字、扫描线、命令行绿。"},"receipt":{"name":"小票","note":"热敏纸、虚线、紧排的等宽小字。"},"brutalist":{"name":"粗野派","note":"3px 硬边、荧光黄，实验性的一档。"}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"zh","themeLabel":{"light":"浅色","dark":"深色"},"themeAria":{"light":"切换到浅色版","dark":"切换到深色版"},"motionLabel":{"pause":"暂停","resume":"播放"},"motionAria":{"pause":"暂停背景动效","resume":"播放背景动效"},"specCardAltTemplate":"{name}材质的卡片：实拍样张渲染效果。","articleAlts":{"article":"示例卡片：一条带 X 长文的推文，上方是横版封面照片，下方是长文标题与导语。","quad":"示例卡片：Gallery 材质下的四张 3:2 建筑摄影，在 Fit 模式下零裁切完整对齐。","grid20":"示例卡片：单条推文携带 20 张照片，按四列多行均衡铺排。"},"materials":{"minimal":{"name":"极简","note":"暖白纸面，没有边框线，只留排版自身。"},"midnight":{"name":"夜幕","note":"深墨底、浅字，夜里读也不刺眼。"},"glass":{"name":"液态玻璃","note":"半透明玻璃片，边缘一道细光。"},"material":{"name":"质感","note":"MD3 的色块层次与圆角。"},"gallery":{"name":"画廊","note":"墙标与左侧装帧线，像美术馆的展签。"},"darkroom":{"name":"暗房","note":"接触印相：片号、留白、银盐的灰。"},"riso":{"name":"孔版","note":"荧光墨、错位套印、纸的颗粒。"},"sumi":{"name":"水墨","note":"宣纸、淡墨、一枚朱砂印。"},"clay":{"name":"软陶","note":"圆角、软过渡，像捏出来的。"},"terminal":{"name":"终端","note":"等宽字、扫描线、命令行绿。"},"receipt":{"name":"小票","note":"热敏纸、虚线、紧排的等宽小字。"},"brutalist":{"name":"粗野派","note":"3px 硬边、荧光黄，实验性的一档。"}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>
