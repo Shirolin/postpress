@@ -4,6 +4,7 @@ import type { Locale } from '../../types/card.ts';
 import { getTranslation } from '../i18n.ts';
 import { X } from 'lucide-preact';
 import { brandMarkSvg } from './brandMark.ts';
+import { trapFocusOnTab } from './focusTrap.ts';
 
 let activeScrollLocks = 0;
 let previousOverflow = '';
@@ -92,30 +93,6 @@ export interface ModalProps {
   banner?: ComponentChildren;
   children: ComponentChildren;
 }
-
-/**
- * Resolves the truly focused element.
- *
- * `document.activeElement` only ever returns the shadow host when focus sits
- * inside a shadow tree, so it cannot be compared against nodes queried from
- * within that tree. Reading `activeElement` off the root node yields the real
- * inner element; for light DOM it falls back to the document.
- */
-function getDeepActiveElement(): Element | null {
-  const active = document.activeElement;
-  if (!active) return null;
-  const root = active.shadowRoot;
-  return root ? root.activeElement : active;
-}
-
-const FOCUSABLE_SELECTOR = [
-  'button:not([disabled])',
-  '[href]',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
 
 /**
  * Runs `run` on the next frame, or on the next task where frames do not exist
@@ -227,28 +204,7 @@ export function Modal({ isOpen = true, locale, summary, onClose, banner, childre
       const dialog = dialogRef.current;
       if (e.key !== 'Tab' || !dialog) return;
 
-      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-      if (focusables.length === 0) return;
-
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      const current = getDeepActiveElement();
-
-      // Focus that already escaped the dialog (e.g. moved by the host page)
-      // is pulled back to the nearest edge.
-      if (!current || !dialog.contains(current)) {
-        e.preventDefault();
-        (e.shiftKey ? last : first).focus();
-        return;
-      }
-
-      if (e.shiftKey && current === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && current === last) {
-        e.preventDefault();
-        first.focus();
-      }
+      trapFocusOnTab(e, dialog);
     };
 
     window.addEventListener('keydown', handleKeyDown);
