@@ -50,11 +50,19 @@ function renderLocale(): void {
 
 renderLocale();
 
+let statusTimer: ReturnType<typeof setTimeout> | null = null;
+
 function showStatus(msg: string, isError = false): void {
   if (!statusText) return;
+  if (statusTimer !== null) {
+    clearTimeout(statusTimer);
+    statusTimer = null;
+  }
+  statusText.textContent = '';
   statusText.textContent = msg;
   statusText.style.color = isError ? '#f87171' : '#34d399';
-  setTimeout(() => {
+  statusTimer = setTimeout(() => {
+    statusTimer = null;
     statusText.textContent = '';
   }, 2500);
 }
