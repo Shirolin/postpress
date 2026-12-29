@@ -83,6 +83,9 @@
      danger red and measured 4.35:1 / 3.96:1, so the export-failure line was the
      one message in this dialog that could not be read. */
   --ptc-danger: #ff6169;
+  /* Cap failed-button hover tint at 18% danger over the panel so `--ptc-danger`
+     text stays at 4.76:1 (>= 4.5:1 WCAG 2.2 SC 1.4.3). */
+  --ptc-danger-hover-bg: color-mix(in srgb, var(--ptc-danger) 18%, var(--ptc-bg-panel));
   --ptc-success: #00ba7c;
   /* A degraded export is not a failure: the file exists but is missing a
      picture or some pixels. Amber keeps it visible without borrowing the red
@@ -129,6 +132,15 @@
   /* Only the disabled text action uses this, and WCAG 1.4.3 exempts inactive
      controls from contrast minimums, so it stays dim on purpose. */
   --ptc-text-dim: #536471;
+
+  /* High-contrast badge pair: `--ptc-text` (#e7e9ea) on the translucent pill
+     measures 10.37:1 on included rows and 11.18:1 on excluded rows, clearing
+     both WCAG 2.2 SC 1.4.3 (4.5:1) and SC 1.4.11 (3:1). */
+  --ptc-badge-bg: rgba(255, 255, 255, 0.07);
+  --ptc-badge-text: var(--ptc-text);
+
+  /* Minimum pointer target dimension for compact pill chips (WCAG 2.2 SC 2.5.8). */
+  --ptc-chip-min-size: 24px;
 
   --ptc-radius-sm: 6px;
   --ptc-radius: 10px;
@@ -1421,7 +1433,8 @@
 }
 
 .btn-primary.is-failed:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ptc-danger) 22%, var(--ptc-bg-panel));
+  background: var(--ptc-danger-hover-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ptc-danger) 65%, transparent);
 }
 
 /* The download button carries no label, so its failure state is the border and
@@ -1434,7 +1447,7 @@
 }
 
 .btn-secondary.is-failed:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ptc-danger) 18%, var(--ptc-bg-panel));
+  background: var(--ptc-danger-hover-bg);
   border-color: color-mix(in srgb, var(--ptc-danger) 70%, transparent);
 }
 
@@ -1602,7 +1615,7 @@
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--ptc-radius);
-  transition: background 0.15s ease, opacity 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .tweet-manager-pick {
@@ -1640,8 +1653,13 @@
    of its own: `hidden` keeps the slot out of the row rather than leaving a
    patch that cannot be clicked. */
 .tweet-manager-follow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   align-self: center;
+  min-width: var(--ptc-chip-min-size);
+  min-height: var(--ptc-chip-min-size);
   margin-right: 6px;
   padding: 2px 6px;
   background: transparent;
@@ -1676,11 +1694,17 @@
   border-color: rgba(255, 255, 255, 0.06);
 }
 
+/* Excluded rows remain active `role="checkbox"` controls, so they cannot be
+   faded with parent `opacity` (which drops text and checkbox borders below
+   WCAG 2.2 AA). Differentiate them with a transparent row surface, muted
+   4.84:1 snippet text, and strikethrough while keeping `--ptc-border-strong`
+   (4.30:1) intact on the unchecked checkbox. */
 .tweet-manager-item.is-excluded {
-  opacity: 0.5;
+  background: transparent;
 }
 
 .tweet-manager-item.is-excluded .tweet-snippet {
+  color: var(--ptc-text-muted);
   text-decoration: line-through;
 }
 
@@ -1739,6 +1763,11 @@
 }
 
 .author-privacy-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ptc-chip-min-size);
+  min-height: var(--ptc-chip-min-size);
   padding: 2px 6px;
   background: transparent;
   border: 1px solid var(--ptc-border);
@@ -1807,19 +1836,15 @@
   min-width: 0;
 }
 
-.tweet-manager-item.is-excluded .tweet-snippet {
-  color: var(--ptc-text-muted);
-}
-
 .tweet-media-indicator {
   display: flex;
   align-items: center;
   gap: 3px;
   font-size: 10px;
   font-weight: 600;
-  color: var(--ptc-text-muted);
+  color: var(--ptc-badge-text);
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--ptc-badge-bg);
   padding: 2px 5px;
   border-radius: 4px;
 }
