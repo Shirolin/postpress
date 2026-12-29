@@ -18,6 +18,7 @@ import { DomElement, DomDocument, DomImageElement, DomShadowRoot } from '../env/
 import { createChromeMock } from '../env/chrome.ts';
 import { cardRenderer, loadModule } from '../env/render.ts';
 import { createSuite } from '../env/harness.ts';
+import { channels, contrast } from '../env/color.ts';
 
 import { getTabbableElements } from '../../src/content/ui/focusTrap.ts';
 
@@ -1090,6 +1091,157 @@ test('Tier 3.23: focus-ring CSS tokens keep high contrast on failed primary butt
     false,
     '#post-to-card-dialog must not be added to :focus-visible selectors'
   );
+});
+
+test('Tier 3.24: modal contrast tokens and 24px compact chip targets meet WCAG 2.2 AA', () => {
+  const dir = path.dirname(fileURLToPath(import.meta.url));
+  const css = fs.readFileSync(path.resolve(dir, '../../src/content/styles/modal.css'), 'utf-8');
+
+  const readToken = (name: string): string => {
+    const match = new RegExp(`${name}:\\s*([^;]+);`).exec(css);
+    assert.ok(match, `CSS token ${name} must be defined in modal.css`);
+    return match[1].trim();
+  };
+
+  const resolveVar = (value: string): string => {
+    let current = value.trim();
+    for (let depth = 0; depth < 5; depth++) {
+      if (current.startsWith('--')) {
+        current = readToken(current);
+        continue;
+      }
+      const varMatch = /^var\((--[a-z0-9-]+)\)$/.exec(current);
+      if (!varMatch) break;
+      current = readToken(varMatch[1]);
+    }
+    return current;
+  };
+
+  const compositeOver = (fg: readonly number[], alpha: number, bg: readonly number[]): number[] => [
+    fg[0] * alpha + bg[0] * (1 - alpha),
+    fg[1] * alpha + bg[1] * (1 - alpha),
+    fg[2] * alpha + bg[2] * (1 - alpha),
+  ];
+
+  const parseRgba = (expr: string): { rgb: number[]; alpha: number } => {
+    const match = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/.exec(expr.trim());
+    assert.ok(match, `expected rgba(...) value, got: ${expr}`);
+    return {
+      rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
+      alpha: Number(match[4]),
+    };
+  };
+
+  const readRuleBody = (selector: string): string => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css);
+    assert.ok(match, `CSS rule ${selector} must exist in modal.css`);
+    return match[1];
+  };
+
+  const bgPanel = channels(resolveVar('--ptc-bg-panel'));
+  const textMuted = channels(resolveVar('--ptc-text-muted'));
+  const danger = channels(resolveVar('--ptc-danger'));
+  const borderStrong = parseRgba(resolveVar('--ptc-border-strong'));
+
+  const sectionBgMatch = /background:\s*([^;]+);/.exec(readRuleBody('.tweet-manager-section'));
+  assert.ok(sectionBgMatch, '.tweet-manager-section must declare a background');
+  const sectionRgba = parseRgba(sectionBgMatch[1]);
+  const sectionSurface = compositeOver(sectionRgba.rgb, sectionRgba.alpha, bgPanel);
+
+  // 1. Excluded thread rows: no parent opacity fade, >= 4.5:1 snippet text, >= 3.0:1 checkbox border.
+  const excludedRule = readRuleBody('.tweet-manager-item.is-excluded');
+  assert.equal(/\bopacity\s*:/.test(excludedRule), false, '.tweet-manager-item.is-excluded must not set opacity');
+
+  const excludedSnippetRule = readRuleBody('.tweet-manager-item.is-excluded .tweet-snippet');
+  assert.ok(excludedSnippetRule.includes('color: var(--ptc-text-muted);'), 'excluded snippet uses --ptc-text-muted');
+  assert.ok(excludedSnippetRule.includes('text-decoration: line-through;'), 'excluded snippet uses line-through');
+  const excludedSnippetContrast = contrast(textMuted, sectionSurface);
+  assert.ok(
+    excludedSnippetContrast >= 4.5,
+    `excluded .tweet-snippet contrast must be >= 4.5:1, got ${excludedSnippetContrast.toFixed(2)}:1`
+  );
+
+  const checkboxRule = readRuleBody('.tweet-checkbox');
+  assert.ok(checkboxRule.includes('var(--ptc-border-strong)'), 'unchecked .tweet-checkbox uses --ptc-border-strong');
+  const checkboxBorderOnSection = compositeOver(borderStrong.rgb, borderStrong.alpha, sectionSurface);
+  const checkboxBorderContrast = contrast(checkboxBorderOnSection, sectionSurface);
+  assert.ok(
+    checkboxBorderContrast >= 3.0,
+    `unchecked .tweet-checkbox border contrast must be >= 3.0:1, got ${checkboxBorderContrast.toFixed(2)}:1`
+  );
+
+  // 2. Media indicator badge: >= 4.5:1 on both included and excluded rows.
+  const mediaIndicatorRule = readRuleBody('.tweet-media-indicator');
+  const mediaColorMatch = /color:\s*([^;]+);/.exec(mediaIndicatorRule);
+  const mediaBgMatch = /background:\s*([^;]+);/.exec(mediaIndicatorRule);
+  assert.ok(mediaColorMatch && mediaBgMatch, '.tweet-media-indicator must declare color and background');
+  const mediaFg = channels(resolveVar(mediaColorMatch[1]));
+  const mediaBgResolved = resolveVar(mediaBgMatch[1]);
+
+  const includedBgMatch = /background:\s*([^;]+);/.exec(readRuleBody('.tweet-manager-item.is-included'));
+  assert.ok(includedBgMatch, '.tweet-manager-item.is-included must declare a background');
+  const includedRgba = parseRgba(includedBgMatch[1]);
+  const includedRowSurface = compositeOver(includedRgba.rgb, includedRgba.alpha, sectionSurface);
+
+  const badgeSurfaceOnIncluded = mediaBgResolved.startsWith('#')
+    ? channels(mediaBgResolved)
+    : (() => {
+        const rgba = parseRgba(mediaBgResolved);
+        return compositeOver(rgba.rgb, rgba.alpha, includedRowSurface);
+      })();
+  const badgeSurfaceOnExcluded = mediaBgResolved.startsWith('#')
+    ? channels(mediaBgResolved)
+    : (() => {
+        const rgba = parseRgba(mediaBgResolved);
+        return compositeOver(rgba.rgb, rgba.alpha, sectionSurface);
+      })();
+
+  const badgeContrastIncluded = contrast(mediaFg, badgeSurfaceOnIncluded);
+  const badgeContrastExcluded = contrast(mediaFg, badgeSurfaceOnExcluded);
+  assert.ok(
+    badgeContrastIncluded >= 4.5,
+    `.tweet-media-indicator contrast on included row must be >= 4.5:1, got ${badgeContrastIncluded.toFixed(2)}:1`
+  );
+  assert.ok(
+    badgeContrastExcluded >= 4.5,
+    `.tweet-media-indicator contrast on excluded row must be >= 4.5:1, got ${badgeContrastExcluded.toFixed(2)}:1`
+  );
+
+  // 3. Failed primary export button hover: >= 4.5:1 contrast with strengthened inset border.
+  const failedHoverRule = readRuleBody('.btn-primary.is-failed:hover:not(:disabled)');
+  const failedHoverBgMatch = /background:\s*([^;]+);/.exec(failedHoverRule);
+  assert.ok(failedHoverBgMatch, '.btn-primary.is-failed:hover:not(:disabled) must declare background');
+  const failedHoverBgResolved = resolveVar(failedHoverBgMatch[1]);
+  const mixMatch = /^color-mix\(\s*in srgb,\s*var\(--ptc-danger\)\s*(\d+(?:\.\d+)?)%,\s*var\(--ptc-bg-panel\)\s*\)$/.exec(
+    failedHoverBgResolved
+  );
+  assert.ok(mixMatch, `expected srgb color-mix with --ptc-danger and --ptc-bg-panel, got: ${failedHoverBgResolved}`);
+  const mixRatio = Number(mixMatch[1]) / 100;
+  const failedHoverBg = compositeOver(danger, mixRatio, bgPanel);
+  const failedHoverContrast = contrast(danger, failedHoverBg);
+  assert.ok(
+    failedHoverContrast >= 4.5,
+    `.btn-primary.is-failed:hover:not(:disabled) contrast must be >= 4.5:1, got ${failedHoverContrast.toFixed(2)}:1`
+  );
+  assert.ok(
+    failedHoverRule.includes('color-mix(in srgb, var(--ptc-danger) 65%, transparent)'),
+    '.btn-primary.is-failed:hover:not(:disabled) must strengthen inset border to 65% --ptc-danger'
+  );
+
+  // 4. Compact chip buttons: shared >= 24px min-height and min-width with centered flex alignment.
+  const chipMinSizeRaw = readToken('--ptc-chip-min-size');
+  const chipMinPx = Number.parseFloat(chipMinSizeRaw);
+  assert.ok(chipMinSizeRaw.endsWith('px') && chipMinPx >= 24, `--ptc-chip-min-size must be >= 24px, got ${chipMinSizeRaw}`);
+
+  for (const selector of ['.author-privacy-chip', '.tweet-manager-follow']) {
+    const body = readRuleBody(selector);
+    assert.ok(body.includes('min-height: var(--ptc-chip-min-size);'), `${selector} must set min-height: var(--ptc-chip-min-size)`);
+    assert.ok(body.includes('min-width: var(--ptc-chip-min-size);'), `${selector} must set min-width: var(--ptc-chip-min-size)`);
+    assert.ok(/display:\s*inline-flex;/.test(body), `${selector} must use inline-flex`);
+    assert.ok(/align-items:\s*center;/.test(body), `${selector} must center items vertically`);
+    assert.ok(/justify-content:\s*center;/.test(body), `${selector} must center items horizontally`);
+  }
 });
 
 // -------------------------------------------------------------
