@@ -13,8 +13,7 @@ import assert from 'node:assert/strict';
 import { createDomElement, DomDocument } from '../env/browser.ts';
 import { createSuite } from '../env/harness.ts';
 import { resolveThread } from '../../src/content/adapter/resolver.ts';
-import { initGraphQLBridge } from '../../src/content/graphql/bridge.ts';
-import { lookupReplyLink } from '../../src/content/graphql/bridge.ts';
+import { initGraphQLBridge, lookupReplyLink, lookupTimelineTweet } from '../../src/content/graphql/bridge.ts';
 import { TWEET_DETAIL_THREAD_JSON, TWEET_DETAIL_SHALLOW_QUOTE_JSON, HOME_TIMELINE_SELF_THREAD_JSON, HOME_TIMELINE_UNLINKED_PAIR_JSON, TWEET_DETAIL_ARTICLE_JSON } from '../fixtures/graphql.ts';
 import { ARTICLE_TWEET_HTML } from '../fixtures/article-tweet.ts';
 import { NESTED_QUOTE_PREVIEW_HTML } from '../fixtures/nested-quote-preview.ts';
@@ -51,7 +50,12 @@ const mockWindow = {
 // Initialize bridge listener
 initGraphQLBridge();
 
-function seedGraphQLCache(body: string, operationName = 'TweetDetail', queryId = 'q_test_1'): void {
+function seedGraphQLCache(
+  body: string,
+  operationName = 'TweetDetail',
+  queryId = 'q_test_1',
+  observedAt?: number
+): void {
   mockWindow.dispatchEvent({
     type: 'message',
     origin: 'https://x.com',
@@ -61,6 +65,7 @@ function seedGraphQLCache(body: string, operationName = 'TweetDetail', queryId =
       operationName,
       queryId,
       status: 200,
+      ...(observedAt !== undefined ? { observedAt } : {}),
       body,
     },
   });
@@ -768,6 +773,209 @@ test('res.17: a feed reply brings the answered post even when the page never ren
     }
   } finally {
     mockWindow.location.pathname = '/ada_builds/status/1001';
+  }
+});
+
+test('res.18: dispatching HomeTimeline triggers zero JSON.parse calls until a lookup runs', () => {
+  const originalParse = JSON.parse;
+  let parseCount = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCount++;
+    return originalParse(...args);
+  }) as typeof JSON.parse;
+
+  try {
+    // Dispatching a timeline response during passive browsing must not run JSON.parse.
+    seedGraphQLCache(HOME_TIMELINE_SELF_THREAD_JSON, 'HomeTimeline', 'q_lazy_bg', Date.now() + 10_000);
+    assert.equal(parseCount, 0, 'handleMessage must not eagerly parse HomeTimeline payloads');
+
+    // First lookup flushes the pending queue synchronously with exactly one JSON.parse.
+    assert.equal(lookupReplyLink('9002')?.inReplyToId, '9001');
+    assert.equal(parseCount, 1, 'first lookup must flush and parse the pending timeline payload once');
+
+    // Subsequent lookups read from the indexed map without re-parsing.
+    assert.equal(lookupReplyLink('9004')?.inReplyToId, '9002');
+    assert.equal(parseCount, 1, 'subsequent reply-link lookups must not re-parse JSON');
+  } finally {
+    JSON.parse = originalParse;
+  }
+});
+
+test('res.19: 10-hop ancestor lookup parses the timeline payload once and caches identical TweetData', () => {
+  const entries = [];
+  const chainIds: string[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const id = `99000000000000000${String(i).padStart(2, '0')}`;
+    chainIds.push(id);
+    entries.push({
+      entryId: `tweet-${id}`,
+      content: {
+        itemContent: {
+          tweet_results: {
+            result: {
+              __typename: 'Tweet',
+              rest_id: id,
+              core: {
+                user_results: {
+                  result: {
+                    __typename: 'User',
+                    rest_id: `u-${i}`,
+                    core: { name: `Author ${i}`, screen_name: `author_${i}` },
+                  },
+                },
+              },
+              legacy: {
+                id_str: id,
+                full_text: `Ancestor hop ${i} body`,
+                ...(i > 0 ? { in_reply_to_status_id_str: chainIds[i - 1] } : {}),
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+  const chainPayload = JSON.stringify({
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [{ type: 'TimelineAddEntries', entries }],
+        },
+      },
+    },
+  });
+
+  const originalParse = JSON.parse;
+  let parseCount = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCount++;
+    return originalParse(...args);
+  }) as typeof JSON.parse;
+
+  try {
+    seedGraphQLCache(chainPayload, 'HomeTimeline', 'q_10hop', Date.now() + 20_000);
+    assert.equal(parseCount, 0, 'dispatching 10-hop timeline payload must not eagerly parse');
+
+    // Walk all 10 ancestor hops via lookupReplyLink + lookupTimelineTweet.
+    const firstPass: Array<ReturnType<typeof lookupTimelineTweet>> = [];
+    let currId = chainIds[10];
+    for (let hop = 0; hop < 10; hop++) {
+      const parentId = lookupReplyLink(currId)?.inReplyToId;
+      assert.equal(parentId, chainIds[9 - hop], `hop ${hop} must resolve parent id`);
+      const parentTweet = lookupTimelineTweet(parentId);
+      assert.ok(parentTweet, `hop ${hop} must return TweetData for ${parentId}`);
+      assert.equal(parentTweet!.id, parentId);
+      assert.equal(parentTweet!.text, `Ancestor hop ${9 - hop} body`);
+      assert.equal(parentTweet!.author.handle, `@author_${9 - hop}`);
+      firstPass.push(parentTweet);
+      currId = parentId!;
+    }
+
+    assert.equal(parseCount, 1, '10-hop ancestor lookup must parse the timeline payload only once');
+
+    // Repeating all 10 lookups must hit the TweetData cache with zero additional parses.
+    for (let hop = 0; hop < 10; hop++) {
+      const cached = lookupTimelineTweet(chainIds[9 - hop]);
+      assert.deepEqual(cached, firstPass[hop], `cached TweetData for hop ${hop} must be identical`);
+    }
+    assert.equal(parseCount, 1, 'repeated timeline tweet lookups must not re-parse JSON');
+  } finally {
+    JSON.parse = originalParse;
+  }
+});
+
+test('res.20: TweetDetail is parsed once on resolveThread and preserves invalid-json failure', () => {
+  const originalParse = JSON.parse;
+  let parseCount = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCount++;
+    return originalParse(...args);
+  }) as typeof JSON.parse;
+
+  try {
+    const baseTs = Date.now() + 30_000;
+    seedGraphQLCache(TWEET_DETAIL_THREAD_JSON, 'TweetDetail', 'q_single_parse', baseTs);
+    assert.equal(parseCount, 0, 'TweetDetail dispatch must not eagerly parse');
+
+    const thread = resolveThread('1001');
+    assert.equal(thread.tweets.length, 3);
+    assert.equal(parseCount, 1, 'resolveThread must parse cached TweetDetail only once');
+
+    // Second lookup on the same cached detail entry must not re-parse.
+    const second = resolveThread('1002');
+    assert.equal(second.tweets.length, 3);
+    assert.equal(parseCount, 1, 'subsequent resolveThread on cached detail must reuse parsed payload');
+
+    // Malformed detail body must still surface invalid-json on fallback.
+    seedGraphQLCache('{invalid json', 'TweetDetail', 'q_bad_json', baseTs + 1);
+    assert.equal(parseCount, 1, 'malformed TweetDetail dispatch must not eagerly parse');
+    const article = createDomElement(`
+      <article data-testid="tweet">
+        <div data-testid="User-Name"><a href="/dom_author"><span>@dom_author</span></a></div>
+        <div data-testid="tweetText"><span>Fallback post</span></div>
+        <a href="/dom_author/status/55555">timestamp</a>
+      </article>
+    `);
+    const fallback = resolveThread(article);
+    assert.equal(fallback.tweets[0].diagnostics?.source, 'dom');
+    assert.equal(fallback.tweets[0].diagnostics?.graphqlMiss, 'invalid-json');
+  } finally {
+    JSON.parse = originalParse;
+  }
+});
+
+test('res.21: bounded pending queue evicts oldest unparsed payloads during passive browsing', () => {
+  const originalParse = JSON.parse;
+  let parseCount = 0;
+  JSON.parse = ((...args: Parameters<typeof JSON.parse>) => {
+    parseCount++;
+    return originalParse(...args);
+  }) as typeof JSON.parse;
+
+  try {
+    const baseTs = Date.now() + 40_000;
+    // Dispatch 10 HomeTimeline payloads without any lookup.
+    for (let i = 0; i < 10; i++) {
+      const id = `8800000000000000${String(i).padStart(2, '0')}`;
+      const body = JSON.stringify({
+        data: {
+          home: {
+            home_timeline_urt: {
+              instructions: [
+                {
+                  entries: [
+                    {
+                      content: {
+                        itemContent: {
+                          tweet_results: {
+                            result: {
+                              __typename: 'Tweet',
+                              rest_id: id,
+                              core: { user_results: { result: { core: { name: `U${i}`, screen_name: `u${i}` } } } },
+                              legacy: { id_str: id, full_text: `Batch ${i}`, in_reply_to_status_id_str: `parent_${i}` },
+                            },
+                          },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      });
+      seedGraphQLCache(body, 'HomeTimeline', `q_bound_${i}`, baseTs + i);
+    }
+
+    assert.equal(parseCount, 0, 'passive browsing across 10 payloads must trigger 0 JSON.parse calls');
+
+    // Flushing must parse at most the bounded queue (6 payloads), not all 10.
+    assert.equal(lookupReplyLink('880000000000000009')?.inReplyToId, 'parent_9');
+    assert.ok(parseCount <= 6, `expected bounded flush to parse <= 6 payloads, got ${parseCount}`);
+    assert.equal(lookupTimelineTweet('880000000000000009')?.text, 'Batch 9');
+  } finally {
+    JSON.parse = originalParse;
   }
 });
 

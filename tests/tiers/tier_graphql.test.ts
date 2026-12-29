@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseTweetDetailResponse, parseReplyLinkage } from '../../src/content/graphql/parse.ts';
+import { parseTweetDetailResponse, parseReplyLinkage, parseTweetById } from '../../src/content/graphql/parse.ts';
 import { applyDomTranslation } from '../../src/content/graphql/bridge.ts';
 import { createSuite } from '../env/harness.ts';
 import type { ThreadData } from '../../src/types/tweet.ts';
@@ -1740,6 +1740,173 @@ test('gql.42: a retweet whose nested original omits created_at falls back to the
     '2025-12-22T19:00:00.000Z',
     'missing nested created_at must fall back to the outer wrapper timestamp instead of blanking it'
   );
+});
+
+test('gql.43: pruned traversal produces identical reply linkage to unpruned walk across all fixtures', () => {
+  // Reference unpruned DFS walker matching the pre-optimization traversal.
+  function unprunedReplyLinkage(body: string): Map<string, { inReplyToId?: string }> {
+    const found = new Map<string, { inReplyToId?: string }>();
+    let payload: unknown;
+    try {
+      payload = JSON.parse(body);
+    } catch {
+      return found;
+    }
+    const stack: unknown[] = [payload];
+    let visited = 0;
+    while (stack.length > 0 && visited < 250_000) {
+      const node = stack.pop();
+      visited++;
+      if (!node || typeof node !== 'object') continue;
+      if (Array.isArray(node)) {
+        for (const item of node) stack.push(item);
+        continue;
+      }
+      const tweet = node as Record<string, unknown>;
+      const legacy =
+        typeof tweet.legacy === 'object' && tweet.legacy !== null && !Array.isArray(tweet.legacy)
+          ? (tweet.legacy as Record<string, unknown>)
+          : undefined;
+      const details =
+        typeof tweet.details === 'object' && tweet.details !== null && !Array.isArray(tweet.details)
+          ? (tweet.details as Record<string, unknown>)
+          : undefined;
+      const hasPostText =
+        (legacy && typeof legacy.full_text === 'string') ||
+        (details && typeof details.full_text === 'string');
+      if (hasPostText) {
+        const id =
+          (typeof tweet.rest_id === 'string' && tweet.rest_id) ||
+          (typeof legacy?.id_str === 'string' && legacy.id_str) ||
+          undefined;
+        if (id) {
+          const replyTo =
+            typeof tweet.reply_to_results === 'object' &&
+            tweet.reply_to_results !== null &&
+            !Array.isArray(tweet.reply_to_results)
+              ? (tweet.reply_to_results as Record<string, unknown>)
+              : undefined;
+          const replyToResult =
+            replyTo &&
+            typeof replyTo.result === 'object' &&
+            replyTo.result !== null &&
+            !Array.isArray(replyTo.result)
+              ? (replyTo.result as Record<string, unknown>)
+              : undefined;
+          const inReplyToId =
+            (typeof legacy?.in_reply_to_status_id_str === 'string' && legacy.in_reply_to_status_id_str) ||
+            (typeof details?.in_reply_to_status_id_str === 'string' && details.in_reply_to_status_id_str) ||
+            (typeof replyTo?.rest_id === 'string' && replyTo.rest_id) ||
+            (typeof replyToResult?.rest_id === 'string' && replyToResult.rest_id) ||
+            undefined;
+          if (inReplyToId || !found.has(id)) {
+            found.set(id, { inReplyToId });
+          }
+        }
+      }
+      for (const key in tweet) {
+        if (Object.hasOwn(tweet, key)) stack.push(tweet[key]);
+      }
+    }
+    return found;
+  }
+
+  const xWebBody = JSON.stringify({
+    data: {
+      home: {
+        home_timeline_urt: {
+          instructions: [
+            {
+              entries: [
+                {
+                  content: {
+                    content: {
+                      tweet_results: {
+                        result: {
+                          __typename: 'Tweet',
+                          rest_id: '31001',
+                          details: { full_text: 'x-web root post' },
+                          legacy: { lang: 'en' },
+                        },
+                      },
+                    },
+                  },
+                },
+                {
+                  content: {
+                    content: {
+                      tweet_results: {
+                        result: {
+                          __typename: 'Tweet',
+                          rest_id: '31002',
+                          details: { full_text: 'x-web reply post' },
+                          reply_to_results: { rest_id: '31001' },
+                          legacy: { lang: 'en' },
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const fixtures: Array<[string, string]> = [
+    ['TWEET_DETAIL_THREAD_JSON', TWEET_DETAIL_THREAD_JSON],
+    ['TWEET_DETAIL_QUOTE_JSON', TWEET_DETAIL_QUOTE_JSON],
+    ['TWEET_DETAIL_RETWEET_JSON', TWEET_DETAIL_RETWEET_JSON],
+    ['TWEET_DETAIL_RETWEET_QUOTE_JSON', TWEET_DETAIL_RETWEET_QUOTE_JSON],
+    ['TWEET_DETAIL_RETWEET_QUOTE_TOMBSTONE_JSON', TWEET_DETAIL_RETWEET_QUOTE_TOMBSTONE_JSON],
+    ['TWEET_DETAIL_RETWEET_NO_INNER_DATE_JSON', TWEET_DETAIL_RETWEET_NO_INNER_DATE_JSON],
+    ['TWEET_DETAIL_TOMBSTONE_JSON', TWEET_DETAIL_TOMBSTONE_JSON],
+    ['TWEET_DETAIL_QUOTE_TOMBSTONE_JSON', TWEET_DETAIL_QUOTE_TOMBSTONE_JSON],
+    ['TWEET_DETAIL_CURSOR_ONLY_JSON', TWEET_DETAIL_CURSOR_ONLY_JSON],
+    ['TWEET_DETAIL_VISIBILITY_JSON', TWEET_DETAIL_VISIBILITY_JSON],
+    ['TWEET_RESULT_BY_REST_ID_JSON', TWEET_RESULT_BY_REST_ID_JSON],
+    ['TWEET_DETAIL_NEW_USER_SHAPE_JSON', TWEET_DETAIL_NEW_USER_SHAPE_JSON],
+    ['TWEET_DETAIL_ENTITIES_JSON', TWEET_DETAIL_ENTITIES_JSON],
+    ['TWEET_DETAIL_MEDIA_PERMALINK_JSON', TWEET_DETAIL_MEDIA_PERMALINK_JSON],
+    ['TWEET_DETAIL_MEDIA_WITH_LINK_JSON', TWEET_DETAIL_MEDIA_WITH_LINK_JSON],
+    ['HOME_TIMELINE_SELF_THREAD_JSON', HOME_TIMELINE_SELF_THREAD_JSON],
+    ['TWEET_DETAIL_CARD_JSON', TWEET_DETAIL_CARD_JSON],
+    ['TWEET_DETAIL_NESTED_QUOTE_JSON', TWEET_DETAIL_NESTED_QUOTE_JSON],
+    ['TWEET_DETAIL_COMMUNITY_NOTE_JSON', TWEET_DETAIL_COMMUNITY_NOTE_JSON],
+    ['TWEET_RESULT_EMOJI_RANGE_JSON', TWEET_RESULT_EMOJI_RANGE_JSON],
+    ['x-web details.full_text', xWebBody],
+  ];
+
+  for (const [name, body] of fixtures) {
+    const expected = unprunedReplyLinkage(body);
+    const actual = parseReplyLinkage(body);
+    assert.deepEqual(
+      Object.fromEntries(actual),
+      Object.fromEntries(expected),
+      `pruned traversal must match unpruned reply linkage for ${name}`
+    );
+  }
+});
+
+test('gql.44: parseTweetById retains its public contract for responsive-web, nested quotes/retweets, and invalid input', () => {
+  const fromThread = parseTweetById(TWEET_DETAIL_THREAD_JSON, '1002');
+  assert.ok(fromThread, 'must find tweet inside thread module');
+  assert.equal(fromThread!.id, '1002');
+  assert.equal(fromThread!.author.handle, '@ada_builds');
+
+  const fromQuote = parseTweetById(TWEET_DETAIL_QUOTE_JSON, '1999');
+  assert.ok(fromQuote, 'must find nested quoted tweet');
+  assert.equal(fromQuote!.author.handle, '@grace');
+
+  const fromRetweet = parseTweetById(TWEET_DETAIL_RETWEET_JSON, '2999');
+  assert.ok(fromRetweet, 'must find nested retweeted original tweet');
+  assert.equal(fromRetweet!.author.handle, '@bob');
+
+  assert.equal(parseTweetById('not json', '1001'), null);
+  assert.equal(parseTweetById(TWEET_DETAIL_THREAD_JSON, '999999'), null);
+  assert.equal(parseTweetById('', '1001'), null);
 });
 
 export function runTierGraphQL() {

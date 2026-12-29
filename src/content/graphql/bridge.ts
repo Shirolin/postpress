@@ -14,10 +14,11 @@
 
 import type { QuoteTweetData, ThreadData, TweetData } from '../../types/tweet.ts';
 import {
-  parseTweetDetailResponse,
-  parseReplyLinkage,
-  parseTweetById,
+  indexGraphQLPayload,
+  parseTweetDetailPayload,
+  parseTweetNode,
   type GraphQLParseFailure,
+  type Json,
   type ParsedGraphQL,
 } from './parse.ts';
 import {
@@ -33,31 +34,58 @@ export interface ReplyLink {
   inReplyToId?: string;
 }
 
+interface DetailCacheEntry {
+  /** Raw JSON body, released (`null`) as soon as this entry is parsed. */
+  body: string | null;
+  queryId: string;
+  observedAt: number;
+  parsed: boolean;
+  ok: boolean;
+  parseError?: string;
+  payload?: unknown;
+  replyLinks?: Map<string, ReplyLink>;
+}
+
+interface PendingPayload {
+  operationName: string;
+  /** Raw JSON body, cleared once indexed so raw strings and parsed trees do not double heap usage. */
+  body: string;
+  byteLength: number;
+  detailEntry?: DetailCacheEntry;
+}
+
 /**
  * Only the newest payload per operation is worth keeping.
  *
- * The entry carries the reply linkage read from `body`. Every captured payload
- * is parsed for one anyway (see `handleMessage`), and the detail parse needs the
- * same map, so keeping the one that was already built saves parsing the same
- * body twice.
+ * Payloads are parsed lazily on the first lookup rather than inside
+ * `handleMessage`, and the parsed root + reply linkage are retained together so
+ * `lookupFromGraphQL` never runs a second `JSON.parse` on the same body.
  */
-const cache = new Map<
-  string,
-  { body: string; queryId: string; observedAt: number; replyLinks: Map<string, ReplyLink> }
->();
+const cache = new Map<string, DetailCacheEntry>();
 
 const MAX_REPLY_LINKS = 4000;
 const replyLinks = new Map<string, ReplyLink>();
 
 /**
- * The newest timeline body, kept for one purpose: a reply's answered post often
- * arrives in the same response without ever being rendered, and the DOM channel
- * cannot print what the page never showed. Only the newest body is kept — a feed
- * response is a few hundred kilobytes, and the post a feed click asks about is
- * always in the batch that produced it.
+ * Bounded queue of unparsed HTTP 200 GraphQL payloads buffered during passive
+ * browsing. Flushed synchronously on the first lookup call.
  */
-let newestTimelineBody: string | null = null;
+const MAX_PENDING_PAYLOADS = 6;
+const MAX_PENDING_BYTES = 4 * 1024 * 1024;
+const pendingQueue: PendingPayload[] = [];
+let pendingBytes = 0;
+
+/**
+ * The newest timeline payload, kept for one purpose: a reply's answered post
+ * often arrives in the same response without ever being rendered, and the DOM
+ * channel cannot print what the page never showed. Only the newest timeline is
+ * kept; its raw body is parsed once into `newestTimelineTweets` (`O(1)` lookup)
+ * and individual `TweetData` results are cached in `newestTimelineParsedCache`.
+ */
 let newestTimelineAt = 0;
+let newestTimelinePending: PendingPayload | null = null;
+let newestTimelineTweets: Map<string, Json> | null = null;
+const newestTimelineParsedCache = new Map<string, TweetData | null>();
 
 /** Records what a payload said. A re-seen id moves to the newest position. */
 function rememberReplyLinks(parsed: Map<string, ReplyLink>): void {
@@ -73,8 +101,45 @@ function rememberReplyLinks(parsed: Map<string, ReplyLink>): void {
   }
 }
 
+/**
+ * Indexes all buffered unparsed payloads synchronously and releases their raw
+ * `body` strings so raw text and parsed objects do not double heap usage.
+ */
+function flushPendingPayloads(): void {
+  if (pendingQueue.length === 0) return;
+
+  const batch = pendingQueue.splice(0, pendingQueue.length);
+  pendingBytes = 0;
+
+  for (const entry of batch) {
+    const rawBody = entry.body;
+    entry.body = '';
+    if (!rawBody) continue;
+
+    const indexed = indexGraphQLPayload(rawBody);
+    rememberReplyLinks(indexed.replyLinks);
+
+    if (entry === newestTimelinePending) {
+      newestTimelineTweets = indexed.tweetsById;
+      newestTimelineParsedCache.clear();
+      newestTimelinePending = null;
+    }
+
+    if (entry.detailEntry && cache.get(entry.operationName) === entry.detailEntry) {
+      const detail = entry.detailEntry;
+      detail.parsed = true;
+      detail.ok = indexed.ok;
+      detail.parseError = indexed.parseError;
+      detail.payload = indexed.payload;
+      detail.replyLinks = indexed.replyLinks;
+      detail.body = null;
+    }
+  }
+}
+
 /** What X's payload said about this post, or undefined when it was never seen. */
 export function lookupReplyLink(tweetId?: string): ReplyLink | undefined {
+  flushPendingPayloads();
   return tweetId ? replyLinks.get(tweetId) : undefined;
 }
 
@@ -86,8 +151,33 @@ export function lookupReplyLink(tweetId?: string): ReplyLink | undefined {
  * own article, if at all.
  */
 export function lookupTimelineTweet(tweetId?: string): TweetData | undefined {
-  if (!tweetId || !newestTimelineBody) return undefined;
-  return parseTweetById(newestTimelineBody, tweetId) ?? undefined;
+  flushPendingPayloads();
+  if (newestTimelinePending) {
+    const rawBody = newestTimelinePending.body;
+    newestTimelinePending.body = '';
+    newestTimelinePending = null;
+    if (rawBody) {
+      const indexed = indexGraphQLPayload(rawBody);
+      rememberReplyLinks(indexed.replyLinks);
+      newestTimelineTweets = indexed.tweetsById;
+      newestTimelineParsedCache.clear();
+    }
+  }
+
+  if (!tweetId || !newestTimelineTweets) return undefined;
+  if (newestTimelineParsedCache.has(tweetId)) {
+    return newestTimelineParsedCache.get(tweetId) ?? undefined;
+  }
+
+  const node = newestTimelineTweets.get(tweetId);
+  if (!node) {
+    newestTimelineParsedCache.set(tweetId, null);
+    return undefined;
+  }
+
+  const parsed = parseTweetNode(node, tweetId);
+  newestTimelineParsedCache.set(tweetId, parsed);
+  return parsed ?? undefined;
 }
 
 let installCount = 0;
@@ -119,34 +209,51 @@ function handleMessage(event: MessageEvent): void {
   if (payload.source !== GRAPHQL_MESSAGE_SOURCE || payload.type !== GRAPHQL_PAYLOAD_TYPE) return;
   if (!payload.operationName || !payload.body || payload.status !== 200) return;
 
-  // Which post each post answers is the one fact that proves a thread in a list
-  // view, and every payload states it, so this read is not gated on the list.
-  const replyLinks = parseReplyLinkage(payload.body);
-  rememberReplyLinks(replyLinks);
+  const observedAt = typeof payload.observedAt === 'number' ? payload.observedAt : Date.now();
+  const pendingEntry: PendingPayload = {
+    operationName: payload.operationName,
+    body: payload.body,
+    byteLength: payload.body.length,
+  };
+
+  // Defer JSON.parse and tree traversal until a lookup actually happens so
+  // passive browsing never stalls the X.com main thread.
+  pendingQueue.push(pendingEntry);
+  pendingBytes += pendingEntry.byteLength;
+  while (
+    pendingQueue.length > MAX_PENDING_PAYLOADS ||
+    (pendingQueue.length > 1 && pendingBytes > MAX_PENDING_BYTES)
+  ) {
+    const evicted = pendingQueue.shift()!;
+    pendingBytes -= evicted.byteLength;
+  }
 
   // A timeline body is kept (newest only) so a reply can bring the post it
   // answers even when the page never rendered that post.
   if (LINKAGE_OPERATIONS[payload.operationName] === true) {
-    const observedAt = typeof payload.observedAt === 'number' ? payload.observedAt : Date.now();
     if (observedAt >= newestTimelineAt) {
       newestTimelineAt = observedAt;
-      newestTimelineBody = payload.body;
+      newestTimelinePending = pendingEntry;
+      newestTimelineTweets = null;
+      newestTimelineParsedCache.clear();
     }
   }
 
-  // Only a conversation body is retained; everything else is read above and
-  // dropped. The linkage read above is kept with it rather than thrown away,
-  // because the detail parse wants exactly this map for exactly this body.
+  // Only a conversation body is retained; everything else is indexed on flush
+  // and dropped. The detail entry links back to `pendingEntry` so flushing
+  // parses the body once and populates both reply linkage and the parsed root.
   if (DETAIL_OPERATIONS[payload.operationName] === true) {
-    const observedAt = typeof payload.observedAt === 'number' ? payload.observedAt : Date.now();
     const existing = cache.get(payload.operationName);
     if (!existing || observedAt >= existing.observedAt) {
-      cache.set(payload.operationName, {
+      const detailEntry: DetailCacheEntry = {
         body: payload.body,
         queryId: payload.queryId || '',
         observedAt,
-        replyLinks,
-      });
+        parsed: false,
+        ok: false,
+      };
+      cache.set(payload.operationName, detailEntry);
+      pendingEntry.detailEntry = detailEntry;
     }
   }
 }
@@ -201,6 +308,8 @@ export interface GraphQLLookup {
  * caller that falls back can report what the channel said on its way out.
  */
 export function lookupFromGraphQL(targetTweetId?: string): GraphQLLookup {
+  flushPendingPayloads();
+
   const id = targetTweetId || currentTweetIdFromUrl();
   const operations = id ? Object.keys(DETAIL_OPERATIONS) : ['TweetDetail'];
 
@@ -215,13 +324,35 @@ export function lookupFromGraphQL(targetTweetId?: string): GraphQLLookup {
     if (!entry) continue;
     sawPayload = true;
 
-    const parsed: ParsedGraphQL = parseTweetDetailResponse(
-      entry.body,
-      operationName,
-      entry.queryId,
-      id,
-      entry.replyLinks
-    );
+    if (!entry.parsed) {
+      const rawBody = entry.body ?? '';
+      entry.body = null;
+      const indexed = indexGraphQLPayload(rawBody);
+      rememberReplyLinks(indexed.replyLinks);
+      entry.parsed = true;
+      entry.ok = indexed.ok;
+      entry.parseError = indexed.parseError;
+      entry.payload = indexed.payload;
+      entry.replyLinks = indexed.replyLinks;
+    }
+
+    const parsed: ParsedGraphQL = entry.ok
+      ? parseTweetDetailPayload(
+          entry.payload,
+          operationName,
+          entry.queryId,
+          id,
+          entry.replyLinks
+        )
+      : {
+          thread: null,
+          operationName,
+          queryId: entry.queryId,
+          failure: {
+            reason: 'invalid-json',
+            detail: entry.parseError,
+          },
+        };
     if (parsed.thread) {
       return { thread: parsed.thread, operationName, queryId: entry.queryId };
     }
