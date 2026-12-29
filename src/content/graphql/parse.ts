@@ -824,9 +824,8 @@ function collectTweets(instructions: unknown): TweetData[] {
     }
 
     // Lazily loaded thread pages arrive through TimelineAddToModule.
-    const moduleItems = isObject(instruction.moduleItems) ? instruction.moduleItems : undefined;
-    if (Array.isArray(moduleItems)) {
-      moduleItems.forEach((item, index) => {
+    if (Array.isArray(instruction.moduleItems)) {
+      instruction.moduleItems.forEach((item, index) => {
         if (isObject(item)) push(item, -index);
       });
     }

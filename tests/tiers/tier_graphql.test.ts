@@ -1232,6 +1232,228 @@ test('gql.27: x-web reply_to_results.rest_id feeds reply linkage and multi-level
   assert.equal(parsed.thread.targetTweetIndex, 2);
 });
 
+test('gql.28: TimelineAddToModule tweets are collected alongside TimelineAddEntries and can be targeted', () => {
+  const makeTweet = (id: string, text: string, replyToId?: string) => ({
+    __typename: 'Tweet',
+    rest_id: id,
+    core: {
+      user_results: {
+        result: {
+          __typename: 'User',
+          rest_id: 'u-ada',
+          legacy: {
+            name: 'Ada',
+            screen_name: 'ada_builds',
+            profile_image_url_https: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg',
+          },
+        },
+      },
+    },
+    legacy: {
+      id_str: id,
+      conversation_id_str: '2001',
+      full_text: text,
+      created_at: 'Mon Jan 01 00:00:00 +0000 2026',
+      ...(replyToId ? { in_reply_to_status_id_str: replyToId } : {}),
+    },
+  });
+
+  const payload = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          {
+            type: 'TimelineAddEntries',
+            entries: [
+              {
+                entryId: 'tweet-2001',
+                sortIndex: '100',
+                content: {
+                  itemContent: {
+                    tweet_results: { result: makeTweet('2001', 'Root post') },
+                  },
+                },
+              },
+            ],
+          },
+          {
+            type: 'TimelineAddToModule',
+            moduleEntryId: 'conversationthread-2001',
+            moduleItems: [
+              {
+                entryId: 'conversationthread-2001-tweet-2001-dup',
+                item: {
+                  itemContent: {
+                    tweet_results: { result: makeTweet('2001', 'Duplicate root post') },
+                  },
+                },
+              },
+              {
+                entryId: 'conversationthread-2001-tweet-2002',
+                item: {
+                  itemContent: {
+                    tweet_results: { result: makeTweet('2002', 'Second post from module', '2001') },
+                  },
+                },
+              },
+              {
+                entryId: 'conversationthread-2001-cursor-showmore',
+                item: {
+                  itemContent: {
+                    itemType: 'TimelineTimelineCursor',
+                    cursorType: 'ShowMore',
+                    value: 'cursor-next',
+                  },
+                },
+              },
+              {
+                entryId: 'conversationthread-2001-tweet-2003',
+                item: {
+                  itemContent: {
+                    tweet_results: { result: makeTweet('2003', 'Third post from module', '2002') },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const body = JSON.stringify(payload);
+  const parsed = parseTweetDetailResponse(body, 'TweetDetail', 'qid-add-to-module');
+  assert.ok(parsed.thread, 'combined TimelineAddEntries + TimelineAddToModule payload must parse');
+  assert.deepEqual(
+    parsed.thread.tweets.map((t) => t.id),
+    ['2001', '2002', '2003'],
+    'must include lazily loaded module tweets in order while skipping duplicates and cursors'
+  );
+
+  const targeted = parseTweetDetailResponse(body, 'TweetDetail', 'qid-add-to-module', '2002');
+  assert.ok(targeted.thread, 'targeting a tweet delivered in TimelineAddToModule must succeed');
+  assert.equal(targeted.failure, undefined);
+  assert.equal(targeted.thread.tweets[targeted.thread.targetTweetIndex ?? -1]?.id, '2002');
+});
+
+test('gql.29: standalone TimelineAddToModule response parses its tweets instead of returning no-tweets', () => {
+  const payload = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          {
+            type: 'TimelineAddToModule',
+            moduleEntryId: 'conversationthread-3001',
+            moduleItems: [
+              {
+                entryId: 'conversationthread-3001-tweet-3002',
+                item: {
+                  itemContent: {
+                    tweet_results: {
+                      result: {
+                        __typename: 'Tweet',
+                        rest_id: '3002',
+                        core: {
+                          user_results: {
+                            result: {
+                              __typename: 'User',
+                              rest_id: 'u-ada',
+                              legacy: {
+                                name: 'Ada',
+                                screen_name: 'ada_builds',
+                                profile_image_url_https: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg',
+                              },
+                            },
+                          },
+                        },
+                        legacy: {
+                          id_str: '3002',
+                          full_text: 'Standalone module tweet',
+                          created_at: 'Mon Jan 01 00:00:00 +0000 2026',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const parsed = parseTweetDetailResponse(
+    JSON.stringify(payload),
+    'TweetDetail',
+    'qid-standalone-module',
+    '3002'
+  );
+  assert.ok(parsed.thread, 'standalone TimelineAddToModule response must yield a thread');
+  assert.equal(parsed.failure, undefined);
+  assert.deepEqual(parsed.thread.tweets.map((t) => t.id), ['3002']);
+  assert.equal(parsed.thread.targetTweetIndex, 0);
+});
+
+test('gql.30: malformed moduleItems values and non-object elements are ignored safely', () => {
+  const payload = {
+    data: {
+      threaded_conversation_with_injections_v2: {
+        instructions: [
+          { type: 'TimelineAddToModule', moduleItems: null },
+          { type: 'TimelineAddToModule', moduleItems: undefined },
+          { type: 'TimelineAddToModule', moduleItems: { notAnArray: true } },
+          { type: 'TimelineAddToModule', moduleItems: 'invalid' },
+          {
+            type: 'TimelineAddToModule',
+            moduleItems: [
+              null,
+              'not-an-object',
+              42,
+              ['nested-array'],
+              {
+                entryId: 'conversationthread-4001-tweet-4001',
+                item: {
+                  itemContent: {
+                    tweet_results: {
+                      result: {
+                        __typename: 'Tweet',
+                        rest_id: '4001',
+                        core: {
+                          user_results: {
+                            result: {
+                              __typename: 'User',
+                              rest_id: 'u-ada',
+                              legacy: {
+                                name: 'Ada',
+                                screen_name: 'ada_builds',
+                                profile_image_url_https: 'https://pbs.twimg.com/profile_images/1/ada_normal.jpg',
+                              },
+                            },
+                          },
+                        },
+                        legacy: {
+                          id_str: '4001',
+                          full_text: 'Valid tweet after malformed items',
+                          created_at: 'Mon Jan 01 00:00:00 +0000 2026',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  const parsed = parseTweetDetailResponse(JSON.stringify(payload), 'TweetDetail', 'qid-malformed-module');
+  assert.ok(parsed.thread, 'valid module tweet must still parse despite malformed moduleItems');
+  assert.deepEqual(parsed.thread.tweets.map((t) => t.id), ['4001']);
+});
+
 export function runTierGraphQL() {
   return run();
 }
