@@ -303,6 +303,9 @@
 }
 
 .modal-brand-name {
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
   white-space: nowrap;
 }
 

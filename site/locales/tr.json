@@ -24,6 +24,12 @@
     "ariaToLight": "Açık sürüme geç",
     "ariaToDark": "Koyu sürüme geç"
   },
+  "motionToggle": {
+    "pause": "Duraklat",
+    "resume": "Sürdür",
+    "ariaPause": "Arka plan hareketini duraklat",
+    "ariaResume": "Arka plan hareketini sürdür"
+  },
   "hero": {
     "h1": "Her gönderiyi kart olarak kopyalayın.",
     "sub": "Elle kırpmayı ve ekran görüntüsü almayı bırakın. Bir gönderideki düğmeye tıklayın (veya Alt + C’ye basın); tek bir gönderiyi ya da aynı yazarın dizisini net bir 3× kart olarak doğrudan panonuza kopyalayın. On iki tema, tamamen kendi cihazınızda oluşturulur.",

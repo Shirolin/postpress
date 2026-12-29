@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">설치</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="라이트 버전으로 전환">라이트</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="배경 모션 일시정지">일시정지</button>
       <select class="lang lang-select" id="lang" aria-label="언어">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"ko","themeLabel":{"light":"라이트","dark":"다크"},"themeAria":{"light":"라이트 버전으로 전환","dark":"다크 버전으로 전환"},"specCardAltTemplate":"{name} 테마: 샘플 게시물 카드 렌더링 예시.","articleAlts":{"article":"샘플 카드: 커버 사진, 머리말, 제목, 첫 문장이 포함된 X 장문 글 게시물.","quad":"샘플 카드: Gallery 테마의 3:2 건축 사진 4장을 Fit 모드에서 자르기 없이 맞춘 모습.","grid20":"샘플 카드: 사진 20장이 첨부된 게시물을 4열 균형 그리드로 깔끔하게 배치한 모습."},"materials":{"minimal":{"name":"미니멀","note":"따뜻한 화이트 바탕, 테두리 없이 조판만 남긴 미니멀 스타일."},"midnight":{"name":"미드나이트","note":"깊은 어둠 배경과 은은한 글씨, 밤에도 눈이 편안합니다."},"glass":{"name":"리퀴드 글라스","note":"반투명 유리 패널과 가장자리의 얇은 빛."},"material":{"name":"머티리얼 (MD3)","note":"Material 3의 톤 블록과 둥근 모서리."},"gallery":{"name":"갤러리","note":"미술관 캡션 같은 벽면 라벨과 좌측 마운팅 라인."},"darkroom":{"name":"암실","note":"밀착 인화 스타일: 프레임 번호, 여백, 은염 그레이."},"riso":{"name":"리소","note":"형광 잉크, 핀트 어긋난 인쇄, 종이 질감."},"sumi":{"name":"수묵","note":"한지 질감, 묽은 먹물, 붉은 낙관."},"clay":{"name":"클레이","note":"손으로 빚은 듯 부드럽고 둥근 느낌."},"terminal":{"name":"터미널","note":"고정폭 글꼴, 스캔라인, 콘솔 그린."},"receipt":{"name":"영수증","note":"감열지, 점선, 촘촘한 고정폭 텍스트."},"brutalist":{"name":"브루탈리즘","note":"3px 단단한 프레임과 형광 옐로우. 실험적 테마."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"ko","themeLabel":{"light":"라이트","dark":"다크"},"themeAria":{"light":"라이트 버전으로 전환","dark":"다크 버전으로 전환"},"motionLabel":{"pause":"일시정지","resume":"재생"},"motionAria":{"pause":"배경 모션 일시정지","resume":"배경 모션 재생"},"specCardAltTemplate":"{name} 테마: 샘플 게시물 카드 렌더링 예시.","articleAlts":{"article":"샘플 카드: 커버 사진, 머리말, 제목, 첫 문장이 포함된 X 장문 글 게시물.","quad":"샘플 카드: Gallery 테마의 3:2 건축 사진 4장을 Fit 모드에서 자르기 없이 맞춘 모습.","grid20":"샘플 카드: 사진 20장이 첨부된 게시물을 4열 균형 그리드로 깔끔하게 배치한 모습."},"materials":{"minimal":{"name":"미니멀","note":"따뜻한 화이트 바탕, 테두리 없이 조판만 남긴 미니멀 스타일."},"midnight":{"name":"미드나이트","note":"깊은 어둠 배경과 은은한 글씨, 밤에도 눈이 편안합니다."},"glass":{"name":"리퀴드 글라스","note":"반투명 유리 패널과 가장자리의 얇은 빛."},"material":{"name":"머티리얼 (MD3)","note":"Material 3의 톤 블록과 둥근 모서리."},"gallery":{"name":"갤러리","note":"미술관 캡션 같은 벽면 라벨과 좌측 마운팅 라인."},"darkroom":{"name":"암실","note":"밀착 인화 스타일: 프레임 번호, 여백, 은염 그레이."},"riso":{"name":"리소","note":"형광 잉크, 핀트 어긋난 인쇄, 종이 질감."},"sumi":{"name":"수묵","note":"한지 질감, 묽은 먹물, 붉은 낙관."},"clay":{"name":"클레이","note":"손으로 빚은 듯 부드럽고 둥근 느낌."},"terminal":{"name":"터미널","note":"고정폭 글꼴, 스캔라인, 콘솔 그린."},"receipt":{"name":"영수증","note":"감열지, 점선, 촘촘한 고정폭 텍스트."},"brutalist":{"name":"브루탈리즘","note":"3px 단단한 프레임과 형광 옐로우. 실험적 테마."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

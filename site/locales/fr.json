@@ -24,6 +24,12 @@
     "ariaToLight": "Passer à la version claire",
     "ariaToDark": "Passer à la version sombre"
   },
+  "motionToggle": {
+    "pause": "Pause",
+    "resume": "Lire",
+    "ariaPause": "Mettre en pause l’animation",
+    "ariaResume": "Lire l’animation"
+  },
   "hero": {
     "h1": "Copiez chaque post en carte.",
     "sub": "Oubliez le recadrage manuel et les captures d’écran. Cliquez sur le bouton d’un post (ou appuyez sur Alt + C) pour copier un post ou un fil du même auteur en carte 3× nette dans votre presse-papiers. Douze thèmes, rendus entièrement sur votre machine.",

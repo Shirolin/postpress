@@ -160,6 +160,14 @@ function buildClientI18nJson(locale, dict) {
       light: dict.themeToggle.ariaToLight,
       dark: dict.themeToggle.ariaToDark,
     },
+    motionLabel: {
+      pause: dict.motionToggle.pause,
+      resume: dict.motionToggle.resume,
+    },
+    motionAria: {
+      pause: dict.motionToggle.ariaPause,
+      resume: dict.motionToggle.ariaResume,
+    },
     specCardAltTemplate: dict.spec.cardAltTemplate,
     articleAlts: dict.article.alts,
     materials: dict.materials,

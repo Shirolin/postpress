@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Installieren</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Zur hellen Ansicht wechseln">Hell</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Hintergrundbewegung pausieren">Pausieren</button>
       <select class="lang lang-select" id="lang" aria-label="Sprache">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"de","themeLabel":{"light":"Hell","dark":"Dunkel"},"themeAria":{"light":"Zur hellen Ansicht wechseln","dark":"Zur dunklen Ansicht wechseln"},"specCardAltTemplate":"Design {name}: Beispiel-Post als gerenderte Karte.","articleAlts":{"article":"Beispielkarte: ein X-Artikel-Post mit Titelbild, Rubrik, Überschrift und erster Zeile.","quad":"Beispielkarte: vier 3:2-Architekturfotos im Galerie-Design, im Modus Einpassen ohne Beschnitt ausgerichtet.","grid20":"Beispielkarte: ein Post mit 20 Bildern, sauber in ausgewogenen 4er-Reihen angeordnet."},"materials":{"minimal":{"name":"Minimal","note":"Warmes Weiß, kein Rahmen, nur pure Typografie."},"midnight":{"name":"Mitternacht","note":"Tiefer Hintergrund mit heller Schrift, angenehm bei Nacht."},"glass":{"name":"Liquid Glass","note":"Halbtransparente Scheibe mit feiner Lichtkante."},"material":{"name":"Material 3","note":"Tonale Flächen und Radien nach Material 3."},"gallery":{"name":"Galerie","note":"Wandetikett und Montagelinie wie im Museum."},"darkroom":{"name":"Dunkelkammer","note":"Kontaktabzug: Bildnummern, Ränder, Silbergrau."},"riso":{"name":"Riso","note":"Leuchtfarben, leicht versetzter Druck, Papierkorn."},"sumi":{"name":"Sumi","note":"Reispapier, verdünnte Tusche, zinnoberrotes Siegel."},"clay":{"name":"Ton","note":"Abgerundet und weich, wie von Hand geformt."},"terminal":{"name":"Terminal","note":"Monospace, Scanlines, Konsolengrün."},"receipt":{"name":"Kassenbon","note":"Thermopapier, gestrichelte Linien, dichte Monospace-Schrift."},"brutalist":{"name":"Brutalistisch","note":"3px harter Rahmen und Neon-Gelb. Experimentell."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"de","themeLabel":{"light":"Hell","dark":"Dunkel"},"themeAria":{"light":"Zur hellen Ansicht wechseln","dark":"Zur dunklen Ansicht wechseln"},"motionLabel":{"pause":"Pausieren","resume":"Fortsetzen"},"motionAria":{"pause":"Hintergrundbewegung pausieren","resume":"Hintergrundbewegung fortsetzen"},"specCardAltTemplate":"Design {name}: Beispiel-Post als gerenderte Karte.","articleAlts":{"article":"Beispielkarte: ein X-Artikel-Post mit Titelbild, Rubrik, Überschrift und erster Zeile.","quad":"Beispielkarte: vier 3:2-Architekturfotos im Galerie-Design, im Modus Einpassen ohne Beschnitt ausgerichtet.","grid20":"Beispielkarte: ein Post mit 20 Bildern, sauber in ausgewogenen 4er-Reihen angeordnet."},"materials":{"minimal":{"name":"Minimal","note":"Warmes Weiß, kein Rahmen, nur pure Typografie."},"midnight":{"name":"Mitternacht","note":"Tiefer Hintergrund mit heller Schrift, angenehm bei Nacht."},"glass":{"name":"Liquid Glass","note":"Halbtransparente Scheibe mit feiner Lichtkante."},"material":{"name":"Material 3","note":"Tonale Flächen und Radien nach Material 3."},"gallery":{"name":"Galerie","note":"Wandetikett und Montagelinie wie im Museum."},"darkroom":{"name":"Dunkelkammer","note":"Kontaktabzug: Bildnummern, Ränder, Silbergrau."},"riso":{"name":"Riso","note":"Leuchtfarben, leicht versetzter Druck, Papierkorn."},"sumi":{"name":"Sumi","note":"Reispapier, verdünnte Tusche, zinnoberrotes Siegel."},"clay":{"name":"Ton","note":"Abgerundet und weich, wie von Hand geformt."},"terminal":{"name":"Terminal","note":"Monospace, Scanlines, Konsolengrün."},"receipt":{"name":"Kassenbon","note":"Thermopapier, gestrichelte Linien, dichte Monospace-Schrift."},"brutalist":{"name":"Brutalistisch","note":"3px harter Rahmen und Neon-Gelb. Experimentell."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Kurulum</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Açık sürüme geç">Açık</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Arka plan hareketini duraklat">Duraklat</button>
       <select class="lang lang-select" id="lang" aria-label="Dil">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"tr","themeLabel":{"light":"Açık","dark":"Koyu"},"themeAria":{"light":"Açık sürüme geç","dark":"Koyu sürüme geç"},"specCardAltTemplate":"{name} teması: kart olarak işlenmiş örnek gönderi.","articleAlts":{"article":"Örnek kart: kapak fotoğrafı, bölüm etiketi, başlık ve ilk satırı içeren bir X Makalesi.","quad":"Örnek kart: Galeri temasında Sığdır modunda kırpılmadan hizalanmış dört adet 3:2 mimari fotoğraf.","grid20":"Örnek kart: 20 görselli bir gönderi, dengeli 4 sütunlu satırlar hâlinde düzenlenmiş."},"materials":{"minimal":{"name":"Minimal","note":"Sıcak beyaz zemin, çerçeve yok, yalnızca tipografi."},"midnight":{"name":"Gece yarısı","note":"Derin koyu zemin ve açık yazı, gece okuması için rahat."},"glass":{"name":"Sıvı cam","note":"Kenarı ince ışıklı yarı saydam cam levha."},"material":{"name":"Material 3","note":"Material 3 ton blokları ve yuvarlatılmış köşeler."},"gallery":{"name":"Galeri","note":"Müze etiketi gibi duvar yazısı ve montaj çizgisi."},"darkroom":{"name":"Karanlık oda","note":"Kontakt baskı: kare numaraları, kenar boşlukları, gümüş grisi."},"riso":{"name":"Riso","note":"Floresan mürekkepler, hafif kaymış baskı ve kâğıt dokusu."},"sumi":{"name":"Sumi","note":"Pirinç kâğıdı, sulandırılmış mürekkep ve kırmızı mühür."},"clay":{"name":"Kil","note":"Elde şekillendirilmiş gibi yumuşak ve yuvarlak."},"terminal":{"name":"Terminal","note":"Eş aralıklı yazı tipi, tarama çizgileri, konsol yeşili."},"receipt":{"name":"Fiş","note":"Termal kâğıt, kesikli çizgiler ve sıkı eş aralıklı yazı."},"brutalist":{"name":"Brütalist","note":"3px sert çerçeve ve fosforlu sarı. Deneysel."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"tr","themeLabel":{"light":"Açık","dark":"Koyu"},"themeAria":{"light":"Açık sürüme geç","dark":"Koyu sürüme geç"},"motionLabel":{"pause":"Duraklat","resume":"Sürdür"},"motionAria":{"pause":"Arka plan hareketini duraklat","resume":"Arka plan hareketini sürdür"},"specCardAltTemplate":"{name} teması: kart olarak işlenmiş örnek gönderi.","articleAlts":{"article":"Örnek kart: kapak fotoğrafı, bölüm etiketi, başlık ve ilk satırı içeren bir X Makalesi.","quad":"Örnek kart: Galeri temasında Sığdır modunda kırpılmadan hizalanmış dört adet 3:2 mimari fotoğraf.","grid20":"Örnek kart: 20 görselli bir gönderi, dengeli 4 sütunlu satırlar hâlinde düzenlenmiş."},"materials":{"minimal":{"name":"Minimal","note":"Sıcak beyaz zemin, çerçeve yok, yalnızca tipografi."},"midnight":{"name":"Gece yarısı","note":"Derin koyu zemin ve açık yazı, gece okuması için rahat."},"glass":{"name":"Sıvı cam","note":"Kenarı ince ışıklı yarı saydam cam levha."},"material":{"name":"Material 3","note":"Material 3 ton blokları ve yuvarlatılmış köşeler."},"gallery":{"name":"Galeri","note":"Müze etiketi gibi duvar yazısı ve montaj çizgisi."},"darkroom":{"name":"Karanlık oda","note":"Kontakt baskı: kare numaraları, kenar boşlukları, gümüş grisi."},"riso":{"name":"Riso","note":"Floresan mürekkepler, hafif kaymış baskı ve kâğıt dokusu."},"sumi":{"name":"Sumi","note":"Pirinç kâğıdı, sulandırılmış mürekkep ve kırmızı mühür."},"clay":{"name":"Kil","note":"Elde şekillendirilmiş gibi yumuşak ve yuvarlak."},"terminal":{"name":"Terminal","note":"Eş aralıklı yazı tipi, tarama çizgileri, konsol yeşili."},"receipt":{"name":"Fiş","note":"Termal kâğıt, kesikli çizgiler ve sıkı eş aralıklı yazı."},"brutalist":{"name":"Brütalist","note":"3px sert çerçeve ve fosforlu sarı. Deneysel."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

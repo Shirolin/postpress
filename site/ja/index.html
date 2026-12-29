@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">導入</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="ライト表示に切り替え">ライト</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="背景モーションを一時停止">一時停止</button>
       <select class="lang lang-select" id="lang" aria-label="言語">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"ja","themeLabel":{"light":"ライト","dark":"ダーク"},"themeAria":{"light":"ライト表示に切り替え","dark":"ダーク表示に切り替え"},"specCardAltTemplate":"{name} テーマ：サンプルポストのカード描画例。","articleAlts":{"article":"サンプルカード：カバー写真、キッカー、タイトル、リード文を備えた X 記事ポスト。","quad":"サンプルカード：Gallery テーマの 3:2 建築写真 4 枚を、Fit モードで切り抜きなしに整列。","grid20":"サンプルカード：20 枚の画像を含むポストを 4 列バランスグリッドで配置。"},"materials":{"minimal":{"name":"ミニマル","note":"温かみのある白地、枠線なし、組版だけの静かな仕上がり。"},"midnight":{"name":"ミッドナイト","note":"深い黒地に淡い文字。夜間の閲覧にも目が疲れません。"},"glass":{"name":"リキッドグラス","note":"半透明のガラス板と、縁に沿う細い光沢。"},"material":{"name":"マテリアル (MD3)","note":"Material 3 の色面と丸みのある角。"},"gallery":{"name":"ギャラリー","note":"美術館のキャプションのような壁標と左側の罫線。"},"darkroom":{"name":"暗室","note":"コンタクトプリント風のコマ番号、余白、銀塩のグレー。"},"riso":{"name":"リソ","note":"蛍光インク、版ズレの重ね刷り、紙の質感。"},"sumi":{"name":"墨絵","note":"和紙の風合い、淡墨、朱の落款印。"},"clay":{"name":"クレイ","note":"手で丸めたような柔らかな質感と丸み。"},"terminal":{"name":"ターミナル","note":"等幅フォント、走査線、コンソールグリーン。"},"receipt":{"name":"レシート","note":"感熱紙、ミシン目、詰まった等幅文字。"},"brutalist":{"name":"ブルータリズム","note":"3px の硬い枠線と蛍光イエロー。実験的なスタイル。"}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"ja","themeLabel":{"light":"ライト","dark":"ダーク"},"themeAria":{"light":"ライト表示に切り替え","dark":"ダーク表示に切り替え"},"motionLabel":{"pause":"一時停止","resume":"再生"},"motionAria":{"pause":"背景モーションを一時停止","resume":"背景モーションを再生"},"specCardAltTemplate":"{name} テーマ：サンプルポストのカード描画例。","articleAlts":{"article":"サンプルカード：カバー写真、キッカー、タイトル、リード文を備えた X 記事ポスト。","quad":"サンプルカード：Gallery テーマの 3:2 建築写真 4 枚を、Fit モードで切り抜きなしに整列。","grid20":"サンプルカード：20 枚の画像を含むポストを 4 列バランスグリッドで配置。"},"materials":{"minimal":{"name":"ミニマル","note":"温かみのある白地、枠線なし、組版だけの静かな仕上がり。"},"midnight":{"name":"ミッドナイト","note":"深い黒地に淡い文字。夜間の閲覧にも目が疲れません。"},"glass":{"name":"リキッドグラス","note":"半透明のガラス板と、縁に沿う細い光沢。"},"material":{"name":"マテリアル (MD3)","note":"Material 3 の色面と丸みのある角。"},"gallery":{"name":"ギャラリー","note":"美術館のキャプションのような壁標と左側の罫線。"},"darkroom":{"name":"暗室","note":"コンタクトプリント風のコマ番号、余白、銀塩のグレー。"},"riso":{"name":"リソ","note":"蛍光インク、版ズレの重ね刷り、紙の質感。"},"sumi":{"name":"墨絵","note":"和紙の風合い、淡墨、朱の落款印。"},"clay":{"name":"クレイ","note":"手で丸めたような柔らかな質感と丸み。"},"terminal":{"name":"ターミナル","note":"等幅フォント、走査線、コンソールグリーン。"},"receipt":{"name":"レシート","note":"感熱紙、ミシン目、詰まった等幅文字。"},"brutalist":{"name":"ブルータリズム","note":"3px の硬い枠線と蛍光イエロー。実験的なスタイル。"}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

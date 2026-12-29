@@ -18,7 +18,7 @@
   --paper-muted: #5b6360;
   --code-bg: #0a0f0c;
   --code-ink: #d8e2da;
-  --code-comment: #6f7d74;
+  --code-comment: #7c8a82;
   --chip-bg: #0e1a15;
   --chip-ink: #6cc59c;
   --accent-hover: #83d6af;
@@ -192,7 +192,7 @@ pre {
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   font-size: var(--step-s);
   padding: 24px var(--pad) 0 var(--edge);
 }
@@ -222,7 +222,7 @@ pre {
 
 .bar-nav {
   display: flex;
-  gap: 18px;
+  gap: 14px;
   margin-left: auto;
 }
 
@@ -257,7 +257,9 @@ pre {
 }
 
 .lang-select {
-  max-width: 11.5rem;
+  max-width: 7.5rem;
+  min-width: 0;
+  flex-shrink: 1;
   text-overflow: ellipsis;
 }
 
@@ -1252,10 +1254,15 @@ html:not([lang^='zh']):not([lang='ja']):not([lang='ko']) .close-line {
 }
 
 /* One moving picture: the card images breathe, a percent and a half over half
-   a minute, so the page is never a still. */
-.drift {
+   a minute, so the page is never a still. Scoped to .js so motion never runs
+   unstoppably when scripts are off, and pausable via #motion. */
+.js .drift {
   animation: drift 30s ease-in-out infinite alternate;
   transform-origin: 50% 45%;
+}
+
+html[data-motion='paused'] .drift {
+  animation-play-state: paused;
 }
 
 @keyframes drift {
@@ -1284,7 +1291,7 @@ html:not([lang^='zh']):not([lang='ja']):not([lang='ko']) .close-line {
     transform: none;
   }
 
-  .drift {
+  .js .drift {
     animation: none;
   }
 

@@ -58,6 +58,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -86,6 +89,7 @@
         <a href="#install">{{nav.install}}</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="{{themeToggle.ariaToLight}}">{{themeToggle.light}}</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="{{motionToggle.ariaPause}}">{{motionToggle.pause}}</button>
       <select class="lang lang-select" id="lang" aria-label="{{langAriaLabel}}">
 {{langOptions}}
       </select>

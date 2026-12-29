@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Installer</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Passer à la version claire">Clair</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Mettre en pause l’animation">Pause</button>
       <select class="lang lang-select" id="lang" aria-label="Langue">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"fr","themeLabel":{"light":"Clair","dark":"Sombre"},"themeAria":{"light":"Passer à la version claire","dark":"Passer à la version sombre"},"specCardAltTemplate":"Thème {name} : exemple de post rendu en carte.","articleAlts":{"article":"Exemple de carte : un Article X avec image de couverture, rubrique, titre et première ligne.","quad":"Exemple de carte : quatre photos d’architecture 3:2 dans Galerie, alignées sans recadrage en mode Ajuster.","grid20":"Exemple de carte : un post de 20 images disposé proprement sur 4 colonnes équilibrées."},"materials":{"minimal":{"name":"Minimal","note":"Blanc chaud, sans cadre, rien que la typographie."},"midnight":{"name":"Minuit","note":"Fond profond et texte clair, reposant la nuit."},"glass":{"name":"Verre liquide","note":"Panneau translucide bordé d’un fin reflet."},"material":{"name":"Material 3","note":"Blocs tonals et angles arrondis Material 3."},"gallery":{"name":"Galerie","note":"Cartel mural et filet de montage, façon musée."},"darkroom":{"name":"Chambre noire","note":"Planche-contact : numéros de vue, marges, gris argentique."},"riso":{"name":"Riso","note":"Encres fluo, passe décalée et grain de papier."},"sumi":{"name":"Sumi","note":"Papier de riz, encre diluée et sceau vermillon."},"clay":{"name":"Argile","note":"Doux et arrondi, comme modelé à la main."},"terminal":{"name":"Terminal","note":"Chasse fixe, lignes de balayage, vert console."},"receipt":{"name":"Ticket","note":"Papier thermique, pointillés, chasse fixe serrée."},"brutalist":{"name":"Brutaliste","note":"Cadre dur 3px et jaune fluo. Expérimental."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"fr","themeLabel":{"light":"Clair","dark":"Sombre"},"themeAria":{"light":"Passer à la version claire","dark":"Passer à la version sombre"},"motionLabel":{"pause":"Pause","resume":"Lire"},"motionAria":{"pause":"Mettre en pause l’animation","resume":"Lire l’animation"},"specCardAltTemplate":"Thème {name} : exemple de post rendu en carte.","articleAlts":{"article":"Exemple de carte : un Article X avec image de couverture, rubrique, titre et première ligne.","quad":"Exemple de carte : quatre photos d’architecture 3:2 dans Galerie, alignées sans recadrage en mode Ajuster.","grid20":"Exemple de carte : un post de 20 images disposé proprement sur 4 colonnes équilibrées."},"materials":{"minimal":{"name":"Minimal","note":"Blanc chaud, sans cadre, rien que la typographie."},"midnight":{"name":"Minuit","note":"Fond profond et texte clair, reposant la nuit."},"glass":{"name":"Verre liquide","note":"Panneau translucide bordé d’un fin reflet."},"material":{"name":"Material 3","note":"Blocs tonals et angles arrondis Material 3."},"gallery":{"name":"Galerie","note":"Cartel mural et filet de montage, façon musée."},"darkroom":{"name":"Chambre noire","note":"Planche-contact : numéros de vue, marges, gris argentique."},"riso":{"name":"Riso","note":"Encres fluo, passe décalée et grain de papier."},"sumi":{"name":"Sumi","note":"Papier de riz, encre diluée et sceau vermillon."},"clay":{"name":"Argile","note":"Doux et arrondi, comme modelé à la main."},"terminal":{"name":"Terminal","note":"Chasse fixe, lignes de balayage, vert console."},"receipt":{"name":"Ticket","note":"Papier thermique, pointillés, chasse fixe serrée."},"brutalist":{"name":"Brutaliste","note":"Cadre dur 3px et jaune fluo. Expérimental."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>

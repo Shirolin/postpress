@@ -556,11 +556,11 @@ export function Controls({
         {threadData && totalTweets > 1 && (
           <section class="control-section tweet-manager-section">
             <div class="control-section-header">
-              <span class="control-label">
+              <h2 class="control-label">
                 <ListFilter size={14} strokeWidth={2} />
                 <span>{t.manageTweets}</span>
                 <span class="control-count">{rawCount}/{totalTweets}</span>
-              </span>
+              </h2>
               <div class="tweet-manager-actions">
                 <button
                   type="button"
@@ -661,10 +661,10 @@ export function Controls({
         {hasMedia && (
           <>
             <section class="control-section">
-              <span class="control-label">
+              <h2 class="control-label">
                 <Scaling size={14} strokeWidth={2} />
                 <span>{t.imageFit}</span>
-              </span>
+              </h2>
               <Segmented
                 name={t.imageFit}
                 options={IMAGE_FIT.values}
@@ -676,10 +676,10 @@ export function Controls({
             </section>
 
             <section class="control-section">
-              <span class="control-label">
+              <h2 class="control-label">
                 <LayoutGrid size={14} strokeWidth={2} />
                 <span>{t.mediaLayout}</span>
-              </span>
+              </h2>
               <Segmented
                 name={t.mediaLayout}
                 options={MEDIA_LAYOUT.values}
@@ -698,10 +698,10 @@ export function Controls({
             The canvas section below carries a shape of its own, so the label
             says which of the two shapes this one is. */}
         <section class="control-section">
-          <span class="control-label" title={t.aspectRatioTitle}>
+          <h2 class="control-label" title={t.aspectRatioTitle}>
             <Maximize2 size={14} strokeWidth={2} />
             <span>{t.aspectRatio}</span>
-          </span>
+          </h2>
           <Segmented
             name={t.aspectRatio}
             options={ASPECT_RATIO.values}
@@ -713,10 +713,10 @@ export function Controls({
 
         {/* Theme — the single most impactful visual choice */}
         <section class="control-section">
-          <span class="control-label">
+          <h2 class="control-label">
             <Palette size={14} strokeWidth={2} />
             <span>{t.theme}</span>
-          </span>
+          </h2>
           <div class="theme-grid" id={themeGridId} role="radiogroup" aria-label={t.theme}>
             {visibleThemes.map((th) => {
               const isActive = config.theme === th.id;
@@ -792,9 +792,9 @@ export function Controls({
             since the card was built; behind a disclosure that opens off the
             first screen, it may as well not exist. */}
         <section class="control-section">
-          <span class="control-label">
+          <h2 class="control-label">
             <span>{t.canvas}</span>
-          </span>
+          </h2>
           <span class="control-sub-label" title={t.canvasRatioTitle}>
             {t.canvasRatio}
           </span>
@@ -849,9 +849,9 @@ export function Controls({
             labelled group with nothing in it reads as a broken panel. */}
         {visibleFooterToggles.length > 0 && (
           <section class="control-section">
-            <span class="control-label">
+            <h2 class="control-label">
               <span>{t.cardFooter}</span>
-            </span>
+            </h2>
             <div class="toggles-list">
               {visibleFooterToggles.map((item) => (
                 <Toggle
@@ -873,9 +873,9 @@ export function Controls({
             heading can actually keep. Promoting it inside the footer list would
             leave it sitting among four switches that add. */}
         <section class="control-section">
-          <span class="control-label">
+          <h2 class="control-label">
             <span>{t.privacy}</span>
-          </span>
+          </h2>
           <div class="toggles-list">
             <Toggle
               label={t.blurAuthor}
@@ -964,10 +964,10 @@ export function Controls({
                 costs one tap when it is actually wanted and nothing when it is
                 not. */}
             <section class="control-section">
-              <span class="control-label">
+              <h2 class="control-label">
                 <Languages size={14} strokeWidth={2} />
                 <span>{t.language}</span>
-              </span>
+              </h2>
               <div class="locale-grid">
                 {/* The options are derived, not listed: a language added to
                     `SUPPORTED_LOCALES` and given a dictionary shows up here
@@ -988,9 +988,9 @@ export function Controls({
                 above, so the settings proper open with them -- one tap from the
                 theme rather than a screen and a half. */}
             <div class="control-section">
-              <span class="control-label">
+              <h2 class="control-label">
                 <span>{t.layoutAndStyle}</span>
-              </span>
+              </h2>
               <span class="control-sub-label">{t.padding}</span>
               <Segmented
                 name={t.padding}
@@ -1010,9 +1010,9 @@ export function Controls({
             </div>
 
             <div class="control-section">
-              <span class="control-label">
+              <h2 class="control-label">
                 <span>{t.presentation}</span>
-              </span>
+              </h2>
               <div class="toggles-list">
                 {presentationToggles.map((item) => (
                   <Toggle
@@ -1033,9 +1033,9 @@ export function Controls({
                 exists for the lossy formats -- a quality picker beside PNG
                 would be a control that cannot change anything. */}
             <div class="control-section">
-              <span class="control-label">
+              <h2 class="control-label">
                 <span>{t.exportSettings}</span>
-              </span>
+              </h2>
               <span class="control-sub-label">{t.exportFormat}</span>
               <Segmented
                 name={t.exportFormat}
@@ -1079,9 +1079,9 @@ export function Controls({
             </div>
 
             <div class="control-section support-row">
-              <span class="control-label">
+              <h2 class="control-label">
                 <span>{t.support}</span>
-              </span>
+              </h2>
               <div class="support-links">
                 <a
                   class="support-link"

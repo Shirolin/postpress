@@ -180,6 +180,9 @@
           var q = new URLSearchParams(location.search).get('theme');
           var t = q === 'light' || q === 'dark' ? q : localStorage.getItem('pp-theme');
           if (t === 'light') document.documentElement.dataset.theme = 'light';
+          if (localStorage.getItem('pp-motion') === 'paused') {
+            document.documentElement.dataset.motion = 'paused';
+          }
         } catch (e) {}
       })();
     </script>
@@ -208,6 +211,7 @@
         <a href="#install">Instalar</a>
       </nav>
       <button class="lang" id="theme" type="button" aria-label="Cambiar a la versión clara">Claro</button>
+      <button class="lang" id="motion" type="button" aria-pressed="false" aria-label="Pausar el movimiento de fondo">Pausar</button>
       <select class="lang lang-select" id="lang" aria-label="Idioma">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
@@ -636,7 +640,7 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
       </p>
     </footer>
 
-    <script id="pp-i18n" type="application/json">{"lang":"es","themeLabel":{"light":"Claro","dark":"Oscuro"},"themeAria":{"light":"Cambiar a la versión clara","dark":"Cambiar a la versión oscura"},"specCardAltTemplate":"Estilo {name}: ejemplo de post renderizado como tarjeta.","articleAlts":{"article":"Tarjeta de ejemplo: un Artículo X con su foto de portada, antetítulo, título y primera línea.","quad":"Tarjeta de ejemplo: cuatro fotografías de arquitectura 3:2 en Galería, alineadas sin recorte en modo Ajustar.","grid20":"Tarjeta de ejemplo: un post con 20 imágenes ordenado limpiamente en 4 columnas equilibradas."},"materials":{"minimal":{"name":"Minimal","note":"Blanco cálido, sin marco, solo tipografía."},"midnight":{"name":"Medianoche","note":"Fondo profundo y texto claro, cómodo de noche."},"glass":{"name":"Cristal líquido","note":"Panel translúcido con un fino borde iluminado."},"material":{"name":"Material 3","note":"Bloques tonales y esquinas de Material 3."},"gallery":{"name":"Galería","note":"Etiqueta de muro y filete de montaje, como en un museo."},"darkroom":{"name":"Cuarto oscuro","note":"Hoja de contactos: numeración, márgenes, gris argéntico."},"riso":{"name":"Riso","note":"Tintas flúor, pasada descentrada y grano de papel."},"sumi":{"name":"Sumi","note":"Papel de arroz, tinta diluida y sello bermellón."},"clay":{"name":"Arcilla","note":"Suave y redondeado, como moldeado a mano."},"terminal":{"name":"Terminal","note":"Monoespaciado, líneas de barrido, verde consola."},"receipt":{"name":"Recibo","note":"Papel térmico, líneas discontinuas, monoespaciado compacto."},"brutalist":{"name":"Brutalista","note":"Marco duro de 3px y amarillo flúor. Experimental."}}}</script>
+    <script id="pp-i18n" type="application/json">{"lang":"es","themeLabel":{"light":"Claro","dark":"Oscuro"},"themeAria":{"light":"Cambiar a la versión clara","dark":"Cambiar a la versión oscura"},"motionLabel":{"pause":"Pausar","resume":"Reanudar"},"motionAria":{"pause":"Pausar el movimiento de fondo","resume":"Reanudar el movimiento de fondo"},"specCardAltTemplate":"Estilo {name}: ejemplo de post renderizado como tarjeta.","articleAlts":{"article":"Tarjeta de ejemplo: un Artículo X con su foto de portada, antetítulo, título y primera línea.","quad":"Tarjeta de ejemplo: cuatro fotografías de arquitectura 3:2 en Galería, alineadas sin recorte en modo Ajustar.","grid20":"Tarjeta de ejemplo: un post con 20 imágenes ordenado limpiamente en 4 columnas equilibradas."},"materials":{"minimal":{"name":"Minimal","note":"Blanco cálido, sin marco, solo tipografía."},"midnight":{"name":"Medianoche","note":"Fondo profundo y texto claro, cómodo de noche."},"glass":{"name":"Cristal líquido","note":"Panel translúcido con un fino borde iluminado."},"material":{"name":"Material 3","note":"Bloques tonales y esquinas de Material 3."},"gallery":{"name":"Galería","note":"Etiqueta de muro y filete de montaje, como en un museo."},"darkroom":{"name":"Cuarto oscuro","note":"Hoja de contactos: numeración, márgenes, gris argéntico."},"riso":{"name":"Riso","note":"Tintas flúor, pasada descentrada y grano de papel."},"sumi":{"name":"Sumi","note":"Papel de arroz, tinta diluida y sello bermellón."},"clay":{"name":"Arcilla","note":"Suave y redondeado, como moldeado a mano."},"terminal":{"name":"Terminal","note":"Monoespaciado, líneas de barrido, verde consola."},"receipt":{"name":"Recibo","note":"Papel térmico, líneas discontinuas, monoespaciado compacto."},"brutalist":{"name":"Brutalista","note":"Marco duro de 3px y amarillo flúor. Experimental."}}}</script>
     <script src="../app.js" defer></script>
   </body>
 </html>
