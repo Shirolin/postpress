@@ -16,7 +16,7 @@ import { upgradeAvatarUrl, upgradePhotoUrl } from '../adapter/urls.ts';
 import { isArticlePermalink, stripTrailingArticleToken } from '../adapter/emojis.ts';
 import type { ReplyLink } from './bridge.ts';
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 function isObject(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -723,6 +723,16 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
 }
 
 /**
+ * Parses a single indexed raw tweet node into a `TweetData` record.
+ *
+ * `parseTweet` reads an entry; a bare Tweet node is handed to it in the
+ * entry shape the timeline itself uses for a single post.
+ */
+export function parseTweetNode(tweet: Json, id: string): TweetData | null {
+  return parseTweet({ content: { itemContent: { tweet_results: { result: tweet } } } }, id);
+}
+
+/**
  * Reads one post out of a timeline payload by id.
  *
  * A timeline response carries more than the viewport renders: a reply's answered
@@ -735,42 +745,10 @@ function parseTweet(entry: Json, fallbackId: string): TweetData | null {
  */
 export function parseTweetById(body: string, id: string): TweetData | null {
   if (!body || !id) return null;
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(body);
-  } catch {
-    return null;
-  }
-
-  const stack: unknown[] = [payload];
-  let visited = 0;
-
-  while (stack.length > 0 && visited < MAX_LINKAGE_NODES) {
-    const node = stack.pop();
-    visited++;
-    if (!node || typeof node !== 'object') continue;
-    if (Array.isArray(node)) {
-      for (const item of node) stack.push(item);
-      continue;
-    }
-
-    const tweet = node as Json;
-    const legacy = isObject(tweet.legacy) ? tweet.legacy : undefined;
-    const details = isObject(tweet.details) ? tweet.details : undefined;
-    const nodeId = str(tweet.rest_id) || str(legacy?.id_str) || str(details?.id_str);
-    const hasBody =
-      typeof legacy?.full_text === 'string' || typeof details?.full_text === 'string';
-    if (nodeId === id && hasBody) {
-      // `parseTweet` reads an entry; a bare Tweet node is handed to it in the
-      // entry shape the timeline itself uses for a single post.
-      return parseTweet({ content: { itemContent: { tweet_results: { result: tweet } } } }, id);
-    }
-
-    for (const key of Object.keys(tweet)) stack.push((tweet as Json)[key]);
-  }
-
-  return null;
+  const indexed = indexGraphQLPayload(body);
+  if (!indexed.ok) return null;
+  const tweet = indexed.tweetsById.get(id);
+  return tweet ? parseTweetNode(tweet, id) : null;
 }
 
 /** Collects tweet entries from the instruction list, including thread modules. */
@@ -874,39 +852,19 @@ export interface ParsedGraphQL {
 }
 
 /**
- * Parses a `TweetDetail` or `TweetResultByRestId` response body.
- * Returns a null thread when the payload yielded no usable tweets, which the
- * caller must treat as a failure and route to the DOM channel.
+ * Parses an already-deserialized `TweetDetail` or `TweetResultByRestId` payload.
+ *
+ * Accepts the parsed JSON root directly so callers that already parsed the body
+ * for reply-linkage indexing (such as `bridge.ts`) never run a second `JSON.parse`.
  */
-export function parseTweetDetailResponse(
-  body: string,
+export function parseTweetDetailPayload(
+  payload: unknown,
   operationName: string,
   queryId: string,
   targetTweetId?: string,
-  /**
-   * The reply linkage of `body`, when the caller already has it.
-   *
-   * The bridge parses every captured body for its reply links anyway -- that
-   * index is the only way a list view can prove thread membership -- so passing
-   * the result down saves a second full `JSON.parse` plus walk of a body that
-   * can run to megabytes. Omitted, this parses the body itself.
-   */
   knownReplyLinks?: Map<string, ReplyLink>
 ): ParsedGraphQL {
   const base: ParsedGraphQL = { thread: null, operationName, queryId };
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(body);
-  } catch (error) {
-    return {
-      ...base,
-      failure: {
-        reason: 'invalid-json',
-        detail: error instanceof Error ? error.message : undefined,
-      },
-    };
-  }
 
   if (!isObject(payload) || !isObject(payload.data)) {
     return { ...base, failure: { reason: 'unexpected-shape' } };
@@ -966,7 +924,7 @@ export function parseTweetDetailResponse(
 
   let scopedTweets = tweets;
   if (targetTweetId && !isPureSingleAuthor) {
-    const replyLinks = knownReplyLinks ?? parseReplyLinkage(body);
+    const replyLinks = knownReplyLinks ?? indexParsedPayload(payload).replyLinks;
     const targetTweet = tweets[targetTweetIndex];
 
     const ancestors: TweetData[] = [];
@@ -1036,8 +994,208 @@ export function parseTweetDetailResponse(
   };
 }
 
+/**
+ * Parses a `TweetDetail` or `TweetResultByRestId` response body.
+ * Returns a null thread when the payload yielded no usable tweets, which the
+ * caller must treat as a failure and route to the DOM channel.
+ */
+export function parseTweetDetailResponse(
+  body: string,
+  operationName: string,
+  queryId: string,
+  targetTweetId?: string,
+  /**
+   * The reply linkage of `body`, when the caller already has it.
+   *
+   * The bridge parses every captured body for its reply links anyway -- that
+   * index is the only way a list view can prove thread membership -- so passing
+   * the result down saves a second full `JSON.parse` plus walk of a body that
+   * can run to megabytes. Omitted, this parses the body itself.
+   */
+  knownReplyLinks?: Map<string, ReplyLink>
+): ParsedGraphQL {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch (error) {
+    return {
+      thread: null,
+      operationName,
+      queryId,
+      failure: {
+        reason: 'invalid-json',
+        detail: error instanceof Error ? error.message : undefined,
+      },
+    };
+  }
+
+  return parseTweetDetailPayload(payload, operationName, queryId, targetTweetId, knownReplyLinks);
+}
+
 /** Node budget for the linkage walk. Hitting it only ever costs proofs. */
 const MAX_LINKAGE_NODES = 250_000;
+
+/**
+ * Known non-tweet subtrees pruned during the single-pass payload walk.
+ *
+ * Timeline instructions, modules, `legacy` (which carries `retweeted_status_result`),
+ * `quoted_status_result`, and `reply_to_results` remain unpruned so every tweet
+ * object in any nesting shape is still reached.
+ */
+const PRUNED_TRAVERSAL_KEYS = new Set<string>([
+  'clientEventInfo',
+  'media',
+  'media_entities2',
+  'extended_entities',
+  'entities',
+  'user_results',
+  'views',
+  'ext',
+  'edit_control',
+  'birdwatch_pivot',
+  'card',
+  'note_tweet',
+  'article',
+  'feedbackInfo',
+  'socialContext',
+  'promotedMetadata',
+  'counts',
+  'hashtag_entities',
+  'cashtag_entities',
+  'mention_entities',
+  'url_entities',
+  'display_text_range',
+]);
+
+export interface IndexedPayload {
+  /** Parsed JSON root, or undefined if `JSON.parse` failed. */
+  payload: unknown;
+  /** Whether `JSON.parse` succeeded. */
+  ok: boolean;
+  /** Error message when `JSON.parse` failed. */
+  parseError?: string;
+  /** Reply linkage extracted in the single pruned pass. */
+  replyLinks: Map<string, ReplyLink>;
+  /** Raw tweet JSON nodes keyed by tweet ID, extracted in the same pass. */
+  tweetsById: Map<string, Json>;
+}
+
+/**
+ * Single-pass pruned walk over a parsed GraphQL JSON root.
+ *
+ * Extracts both reply linkage (`Map<string, ReplyLink>`) and raw tweet nodes
+ * (`Map<string, Json>`) in one traversal while skipping known non-tweet
+ * subtrees and primitive leaves.
+ */
+function indexParsedPayload(payload: unknown): {
+  replyLinks: Map<string, ReplyLink>;
+  tweetsById: Map<string, Json>;
+} {
+  const replyLinks = new Map<string, ReplyLink>();
+  const tweetsById = new Map<string, Json>();
+
+  if (!payload || typeof payload !== 'object') {
+    return { replyLinks, tweetsById };
+  }
+
+  const stack: unknown[] = [payload];
+  let visited = 0;
+
+  while (stack.length > 0 && visited < MAX_LINKAGE_NODES) {
+    const node = stack.pop();
+    visited++;
+    if (!node || typeof node !== 'object') continue;
+
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const item = node[i];
+        if (item !== null && typeof item === 'object') {
+          stack.push(item);
+        }
+      }
+      continue;
+    }
+
+    const tweet = node as Json;
+    const legacy = isObject(tweet.legacy) ? tweet.legacy : undefined;
+    const details = isObject(tweet.details) ? tweet.details : undefined;
+    // A post object carries `full_text` (under `legacy` on responsive-web or
+    // `details` on `api.x.com/graphql/`); a user object does not.
+    const hasPostText =
+      (legacy && typeof legacy.full_text === 'string') ||
+      (details && typeof details.full_text === 'string');
+    if (hasPostText) {
+      const linkId = str(tweet.rest_id) || str(legacy?.id_str);
+      if (linkId) {
+        // `responsive-web` puts the replied-to id on `legacy.in_reply_to_status_id_str`;
+        // `x-web` (`api.x.com/graphql/`) moves it to `reply_to_results.rest_id`
+        // (measured 2026-12-14 on HomeTimeline and TweetDetail, where both
+        // `legacy` and `details` omit `in_reply_to_status_id_str`).
+        const replyTo = isObject(tweet.reply_to_results) ? tweet.reply_to_results : undefined;
+        const replyToResult = replyTo && isObject(replyTo.result) ? replyTo.result : undefined;
+        const inReplyToId =
+          str(legacy?.in_reply_to_status_id_str) ||
+          str(details?.in_reply_to_status_id_str) ||
+          str(replyTo?.rest_id) ||
+          str(replyToResult?.rest_id);
+        // A payload can carry the same tweet twice (once with `reply_to_results`
+        // and once as a shallower copy without it); never overwrite a known link
+        // with `undefined`.
+        if (inReplyToId || !replyLinks.has(linkId)) {
+          replyLinks.set(linkId, { inReplyToId });
+        }
+      }
+
+      const tweetId = linkId || str(details?.id_str);
+      if (tweetId) {
+        const existing = tweetsById.get(tweetId);
+        if (!existing || (!isObject(existing.core) && isObject(tweet.core))) {
+          tweetsById.set(tweetId, tweet);
+        }
+      }
+    }
+
+    // `for...in` with an own-property guard, rather than `Object.values`: avoids
+    // allocating a fresh array per node, prunes known non-tweet subtrees, and
+    // skips primitive leaves that would otherwise be pushed and popped.
+    for (const key in tweet) {
+      if (!Object.hasOwn(tweet, key) || PRUNED_TRAVERSAL_KEYS.has(key)) continue;
+      const child = tweet[key];
+      if (child !== null && typeof child === 'object') {
+        stack.push(child);
+      }
+    }
+  }
+
+  return { replyLinks, tweetsById };
+}
+
+/**
+ * Parses a raw GraphQL JSON body once and indexes both reply linkage and raw
+ * tweet nodes in a single pruned pass.
+ */
+export function indexGraphQLPayload(body: string): IndexedPayload {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(body);
+  } catch (error) {
+    return {
+      payload: undefined,
+      ok: false,
+      parseError: error instanceof Error ? error.message : undefined,
+      replyLinks: new Map(),
+      tweetsById: new Map(),
+    };
+  }
+
+  const { replyLinks, tweetsById } = indexParsedPayload(payload);
+  return {
+    payload,
+    ok: true,
+    replyLinks,
+    tweetsById,
+  };
+}
 
 /**
  * Collects X's reply linkage out of any captured payload.
@@ -1054,68 +1212,5 @@ const MAX_LINKAGE_NODES = 250_000;
  * bounded by node count and stops early rather than walking a runaway payload.
  */
 export function parseReplyLinkage(body: string): Map<string, ReplyLink> {
-  const found = new Map<string, ReplyLink>();
-
-  let payload: unknown;
-  try {
-    payload = JSON.parse(body);
-  } catch {
-    return found;
-  }
-
-  const stack: unknown[] = [payload];
-  let visited = 0;
-
-  while (stack.length > 0 && visited < MAX_LINKAGE_NODES) {
-    const node = stack.pop();
-    visited++;
-    if (!node || typeof node !== 'object') continue;
-
-    if (Array.isArray(node)) {
-      for (const item of node) stack.push(item);
-      continue;
-    }
-
-    const tweet = node as Json;
-    const legacy = isObject(tweet.legacy) ? tweet.legacy : undefined;
-    const details = isObject(tweet.details) ? tweet.details : undefined;
-    // A post object carries `full_text` (under `legacy` on responsive-web or
-    // `details` on `api.x.com/graphql/`); a user object does not.
-    const hasPostText =
-      (legacy && typeof legacy.full_text === 'string') ||
-      (details && typeof details.full_text === 'string');
-    if (hasPostText) {
-      const id = str(tweet.rest_id) || str(legacy?.id_str);
-      if (id) {
-        // `responsive-web` puts the replied-to id on `legacy.in_reply_to_status_id_str`;
-        // `x-web` (`api.x.com/graphql/`) moves it to `reply_to_results.rest_id`
-        // (measured 2026-12-14 on HomeTimeline and TweetDetail, where both
-        // `legacy` and `details` omit `in_reply_to_status_id_str`).
-        const replyTo = isObject(tweet.reply_to_results) ? tweet.reply_to_results : undefined;
-        const replyToResult = replyTo && isObject(replyTo.result) ? replyTo.result : undefined;
-        const inReplyToId =
-          str(legacy?.in_reply_to_status_id_str) ||
-          str(details?.in_reply_to_status_id_str) ||
-          str(replyTo?.rest_id) ||
-          str(replyToResult?.rest_id);
-        // A payload can carry the same tweet twice (once with `reply_to_results`
-        // and once as a shallower copy without it); never overwrite a known link
-        // with `undefined`.
-        if (inReplyToId || !found.has(id)) {
-          found.set(id, { inReplyToId });
-        }
-      }
-    }
-
-    // `for...in` with an own-property guard, rather than `Object.values`: the
-    // walk visits up to MAX_LINKAGE_NODES objects on a timeline body, and
-    // `Object.values` allocates a fresh array of every value per node. The
-    // guard keeps the same set -- an own enumerable key, the only kind
-    // `Object.values` would have returned.
-    for (const key in tweet) {
-      if (Object.hasOwn(tweet, key)) stack.push(tweet[key]);
-    }
-  }
-
-  return found;
+  return indexGraphQLPayload(body).replyLinks;
 }
