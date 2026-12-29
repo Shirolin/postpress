@@ -187,30 +187,28 @@
   <body>
     <a class="skip" href="#main">Langsung ke konten</a>
 
-    <div class="hero" id="top">
-      <div class="hero-left">
-        <header class="bar">
-          <a class="brand" href="#top" aria-label="PostPress">
-            <svg class="mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">
-              <rect x="3" y="3.75" width="18" height="10.5" rx="3" fill="#6CC59C" stroke="#1E5A44" stroke-width="1.5" />
-              <path d="M3.75 7.75V6.9A2.4 2.4 0 0 1 6.15 4.5H17.85A2.4 2.4 0 0 1 20.25 6.9V7.75Z" fill="#A6E2C6" />
-              <rect x="5.75" y="11" width="12.5" height="1.6" rx=".875" fill="#1E5A44" />
-              <g fill="#142019"><ellipse cx="9.5" cy="8.1" rx="1.4" ry="1.9" /><ellipse cx="14.5" cy="8.1" rx="1.4" ry="1.9" /></g>
-              <g fill="#fff"><circle cx="10" cy="7.25" r=".55" /><circle cx="15" cy="7.25" r=".55" /></g>
-              <path d="M7.5 11.75h9v7.5A1.75 1.75 0 0 1 14.75 21h-5.5A1.75 1.75 0 0 1 7.5 19.25Z" fill="#F8F8F5" stroke="#1E5A44" stroke-width="1.5" stroke-linejoin="round" />
-              <circle cx="10" cy="15.4" r="1.05" fill="#6CC59C" />
-              <g stroke="#6CC59C" stroke-width="1.3" stroke-linecap="round"><path d="M12.1 15.4h2.2" /><path d="M9.6 18.3h4.8" /></g>
-            </svg>
-            <span class="brand-name">PostPress</span>
-          </a>
-          <nav class="bar-nav" aria-label="Navigasi halaman">
-            <a href="#thread">Utas</a>
-            <a href="#article">Artikel</a>
-            <a href="#privacy">Privasi</a>
-            <a href="#install">Pasang</a>
-          </nav>
-          <button class="lang" id="theme" type="button" aria-label="Ganti ke versi terang">Terang</button>
-          <select class="lang lang-select" id="lang" aria-label="Bahasa">
+    <header class="bar" id="top">
+      <a class="brand" href="#top" aria-label="PostPress">
+        <svg class="mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">
+          <rect x="3" y="3.75" width="18" height="10.5" rx="3" fill="#6CC59C" stroke="#1E5A44" stroke-width="1.5" />
+          <path d="M3.75 7.75V6.9A2.4 2.4 0 0 1 6.15 4.5H17.85A2.4 2.4 0 0 1 20.25 6.9V7.75Z" fill="#A6E2C6" />
+          <rect x="5.75" y="11" width="12.5" height="1.6" rx=".875" fill="#1E5A44" />
+          <g fill="#142019"><ellipse cx="9.5" cy="8.1" rx="1.4" ry="1.9" /><ellipse cx="14.5" cy="8.1" rx="1.4" ry="1.9" /></g>
+          <g fill="#fff"><circle cx="10" cy="7.25" r=".55" /><circle cx="15" cy="7.25" r=".55" /></g>
+          <path d="M7.5 11.75h9v7.5A1.75 1.75 0 0 1 14.75 21h-5.5A1.75 1.75 0 0 1 7.5 19.25Z" fill="#F8F8F5" stroke="#1E5A44" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="10" cy="15.4" r="1.05" fill="#6CC59C" />
+          <g stroke="#6CC59C" stroke-width="1.3" stroke-linecap="round"><path d="M12.1 15.4h2.2" /><path d="M9.6 18.3h4.8" /></g>
+        </svg>
+        <span class="brand-name">PostPress</span>
+      </a>
+      <nav class="bar-nav" aria-label="Navigasi halaman">
+        <a href="#thread">Utas</a>
+        <a href="#article">Artikel</a>
+        <a href="#privacy">Privasi</a>
+        <a href="#install">Pasang</a>
+      </nav>
+      <button class="lang" id="theme" type="button" aria-label="Ganti ke versi terang">Terang</button>
+      <select class="lang lang-select" id="lang" aria-label="Bahasa">
             <option value="en" data-href="../">English</option>
             <option value="zh" data-href="../zh/">简体中文</option>
             <option value="zh-tw" data-href="../zh-tw/">繁體中文</option>
@@ -225,10 +223,13 @@
             <option value="tr" data-href="../tr/">Türkçe</option>
             <option value="uk" data-href="../uk/">Українська</option>
             <option value="id" data-href="../id/" selected>Bahasa Indonesia</option>
-          </select>
-        </header>
+      </select>
+    </header>
 
-        <div class="hero-copy">
+    <main id="main">
+      <div class="hero">
+        <div class="hero-left">
+          <div class="hero-copy">
           <h1>Salin postingan apa pun sebagai kartu.</h1>
           <p class="hero-sub">
             Lewati repotnya memotong dan menangkap layar manual. Klik tombol di postingan (atau tekan Alt + C) untuk menyalin satu postingan atau utas penulis yang sama sebagai kartu 3× tajam langsung ke papan klip. Dua belas tema, seluruhnya dirender di perangkat Anda.
@@ -314,9 +315,8 @@
           </p>
         </div>
       </div>
-    </div>
+      </div>
 
-    <main id="main">
       <section class="sec thread" id="thread">
         <div class="thread-text">
           <h2>Utas tersambung otomatis.</h2>
@@ -402,21 +402,23 @@
         <div class="article-body">
           <figure class="article-figure">
             <div class="showcase-tabs" role="tablist" aria-label="Contoh tata letak">
-              <button class="showcase-tab" type="button" role="tab" data-showcase="article" aria-selected="true">Artikel X</button>
-              <button class="showcase-tab" type="button" role="tab" data-showcase="quad" aria-selected="false">Empat Tanpa Potong</button>
-              <button class="showcase-tab" type="button" role="tab" data-showcase="grid20" aria-selected="false">Kisi 20 Gambar</button>
+              <button class="showcase-tab" id="tab-article" type="button" role="tab" data-showcase="article" aria-selected="true" aria-controls="showcase-panel" tabindex="0">Artikel X</button>
+              <button class="showcase-tab" id="tab-quad" type="button" role="tab" data-showcase="quad" aria-selected="false" aria-controls="showcase-panel" tabindex="-1">Empat Tanpa Potong</button>
+              <button class="showcase-tab" id="tab-grid20" type="button" role="tab" data-showcase="grid20" aria-selected="false" aria-controls="showcase-panel" tabindex="-1">Kisi 20 Gambar</button>
             </div>
-            <img
-              id="article-img"
-              class="drift"
-              data-card="article"
-              src="../assets/cards/article-midnight.webp"
-              alt="Contoh kartu: postingan Artikel X dengan foto sampul, rubrik, judul, dan baris pembuka."
-              width="1100"
-              height="1143"
-              loading="lazy"
-              decoding="async"
-            />
+            <div id="showcase-panel" role="tabpanel" aria-labelledby="tab-article" tabindex="0">
+              <img
+                id="article-img"
+                class="drift"
+                data-card="article"
+                src="../assets/cards/article-midnight.webp"
+                alt="Contoh kartu: postingan Artikel X dengan foto sampul, rubrik, judul, dan baris pembuka."
+                width="1100"
+                height="1143"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
           </figure>
           <div class="article-side">
             <p class="article-lead">
@@ -606,15 +608,15 @@ pnpm run build   <span class="c"># → dist/</span></code></pre>
           </p>
         </div>
       </section>
-    </main>
 
-    <section class="close" id="close">
-      <h2 class="close-line">Postingan berikutnya layak dicetak di kertas.</h2>
-      <div class="close-foot">
-        <p>Pasang sekali, lalu tombolnya hadir di bilah aksi setiap postingan. Satu klik ke papan klip, siap ditempel di mana saja.</p>
-        <a class="btn btn-dark" href="https://chromewebstore.google.com/detail/mfmldbbkajimckojjgceehiackjpakai">Tambahkan dari Chrome Web Store</a>
-      </div>
-    </section>
+      <section class="close" id="close">
+        <h2 class="close-line">Postingan berikutnya layak dicetak di kertas.</h2>
+        <div class="close-foot">
+          <p>Pasang sekali, lalu tombolnya hadir di bilah aksi setiap postingan. Satu klik ke papan klip, siap ditempel di mana saja.</p>
+          <a class="btn btn-dark" href="https://chromewebstore.google.com/detail/mfmldbbkajimckojjgceehiackjpakai">Tambahkan dari Chrome Web Store</a>
+        </div>
+      </section>
+    </main>
 
     <footer class="foot">
       <div class="foot-top">

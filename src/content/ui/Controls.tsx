@@ -1165,8 +1165,13 @@ export function Controls({
         <div class={`status-row${statusMessage ? '' : ' is-quiet'}`}>
           <div class="status-region" role="status" aria-live="polite">
             {isExporting && (
-              <span class="sr-only">
+              <span key="exporting" class="sr-only">
                 {pendingAction === 'download' ? t.generatingImage : t.copying}
+              </span>
+            )}
+            {!isExporting && !statusMessage && (flash === 'copy' || flash === 'download') && (
+              <span key={`flash-${flash}`} class="sr-only">
+                {flash === 'download' ? t.downloadSuccess : t.copiedSuccess}
               </span>
             )}
             {statusMessage && (
