@@ -107,6 +107,12 @@ const MAX_CACHE_ITEMS = 200;
 /** The proxy's timeout, and the hard ceiling that keeps an export from hanging. */
 const PROXY_TIMEOUT_MS = 15000;
 /**
+ * Requests for the same URL that are still in flight, so concurrent asks for
+ * one picture share a single fetch. Only the shipped timeout joins this map:
+ * tests that pass a custom deadline are asking about that deadline.
+ */
+const inFlightRequests = new Map<string, Promise<ExtensionResponse>>();
+/**
  * How long an export will wait on one picture, across every retry it makes.
  *
  * The timeout above is per request; a worker that answers with a stream that
@@ -123,6 +129,7 @@ export const IMAGE_PROXY_BUDGET_MS = 25000;
 export function clearImageCache(): void {
   imageCache.clear();
   cachedChars = 0;
+  inFlightRequests.clear();
 }
 
 /**
@@ -171,6 +178,57 @@ export function uint8ArrayToBase64(bytes: Uint8Array): string {
 }
 
 /**
+ * Base64-encodes the bytes with the browser's native encoder when there is one.
+ *
+ * A service worker has `FileReader`, whose `readAsDataURL` runs in the engine
+ * and skips the ~50-200ms/MB the JavaScript loop above costs. Node's test
+ * environment has no `FileReader`, so the chunked loop stays as the fallback
+ * and `uint8ArrayToBase64` keeps its own export.
+ *
+ * The reader is aborted with the request signal, so a body whose encoding
+ * outlives the deadline still ends as the timeout response rather than a late
+ * success.
+ */
+async function encodeBytesToBase64(
+  bytes: Uint8Array<ArrayBuffer>,
+  contentType: string,
+  signal: AbortSignal
+): Promise<string> {
+  if (typeof FileReader !== 'function') {
+    return uint8ArrayToBase64(bytes);
+  }
+
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const reader = new FileReader();
+    const onAbort = () => reader.abort();
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    reader.onload = () => {
+      cleanup();
+      resolve(reader.result as string);
+    };
+    reader.onerror = () => {
+      cleanup();
+      reject(reader.error ?? new Error('FileReader failed'));
+    };
+    reader.onabort = () => {
+      cleanup();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    reader.readAsDataURL(new Blob([bytes], { type: contentType }));
+  });
+
+  // `data:<type>;base64,<payload>`; the prefix is rebuilt from `contentType`
+  // above, so only the payload is taken from the reader.
+  const comma = dataUrl.indexOf(',');
+  return comma === -1 ? dataUrl : dataUrl.slice(comma + 1);
+}
+
+/**
  * Fetches a remote image from twimg.com, encodes it to a Base64 data URL,
  * and caches the result in memory.
  */
@@ -207,6 +265,26 @@ export async function handleFetchImageBase64(
     };
   }
 
+  if (timeoutMs === PROXY_TIMEOUT_MS) {
+    const inFlight = inFlightRequests.get(url);
+    if (inFlight) return inFlight;
+    const request = fetchAndEncodeImage(url, timeoutMs);
+    inFlightRequests.set(url, request);
+    const clear = (): void => {
+      if (inFlightRequests.get(url) === request) inFlightRequests.delete(url);
+    };
+    request.then(clear, clear);
+    return request;
+  }
+
+  return fetchAndEncodeImage(url, timeoutMs);
+}
+
+/** Fetches one allowed URL and encodes it, without the cache or dedupe layer. */
+async function fetchAndEncodeImage(
+  url: string,
+  timeoutMs: number
+): Promise<ExtensionResponse> {
   const controller = new AbortController();
   const timeoutTimer = setTimeout(() => {
     controller.abort();
@@ -255,7 +333,11 @@ export async function handleFetchImageBase64(
     // settles when the headers arrive, so a body that keeps trickling would
     // otherwise be read past the timeout with nothing left to abort it.
     const arrayBuffer = await response.arrayBuffer();
-    const base64 = uint8ArrayToBase64(new Uint8Array(arrayBuffer));
+    const base64 = await encodeBytesToBase64(
+      new Uint8Array(arrayBuffer),
+      contentType,
+      controller.signal
+    );
     const dataUrl = `data:${contentType};base64,${base64}`;
 
     remember(url, { dataUrl, contentType });

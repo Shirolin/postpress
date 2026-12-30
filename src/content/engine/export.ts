@@ -163,6 +163,31 @@ async function withinBudget(
   }
 }
 
+/** How long an image may spend decoding before the export stops waiting on it. */
+const IMAGE_DECODE_TIMEOUT_MS = 3000;
+
+/**
+ * Decodes an image, giving up after `IMAGE_DECODE_TIMEOUT_MS`.
+ *
+ * A decode that never settles would hold the export on "Copying..." forever;
+ * the timeout turns that into a picture the rasterizer draws as best it can.
+ * Decode failures are already ignored by callers, so this never rejects.
+ */
+async function decodeImage(img: HTMLImageElement): Promise<void> {
+  if (typeof img.decode !== 'function') return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      img.decode().catch(() => {}),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, IMAGE_DECODE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 /**
  * Requests the Background Service Worker to fetch and convert a remote image URL
  * into a Base64 Data URL, bypassing web-page CORS restrictions via MV3 host_permissions.
@@ -173,7 +198,15 @@ async function withinBudget(
  * because re-asking a picture that is not there adds a round trip to every
  * genuinely missing one and delays the export the user is waiting on.
  */
-export async function resolveImageForExport(url: string): Promise<ImageFetchResult> {
+export async function resolveImageForExport(
+  url: string,
+  /**
+   * Whether to log why the last attempt failed. An idle warm-up turns this off:
+   * it has nothing to tell the user, and its export still asks again (nothing
+   * failed is ever cached).
+   */
+  warn = true
+): Promise<ImageFetchResult> {
   if (!url) {
     return { ok: true, src: '' };
   }
@@ -224,16 +257,95 @@ export async function resolveImageForExport(url: string): Promise<ImageFetchResu
     }
 
     if (!retryable || attempt >= IMAGE_FETCH_ATTEMPTS) {
-      console.warn(
-        `[Post-to-Card] The background proxy could not deliver ${url} after ` +
-        `${attempt} ${attempt === 1 ? 'attempt' : 'attempts'}:`,
-        failure
-      );
+      if (warn) {
+        console.warn(
+          `[Post-to-Card] The background proxy could not deliver ${url} after ` +
+          `${attempt} ${attempt === 1 ? 'attempt' : 'attempts'}:`,
+          failure
+        );
+      }
       return { ok: false, src: FALLBACK_PLACEHOLDER_DATA_URL };
     }
 
     await delay(IMAGE_FETCH_BACKOFF_MS * attempt);
   }
+}
+
+/**
+ * What the page already knows about one card's pictures, so a second export (or
+ * the idle warm-up before the first) does not ask the service worker again.
+ *
+ * Keyed by the live card element in a `WeakMap`: a closed dialog or a replaced
+ * card releases its entries with the node, and two cards never see each other's
+ * answers. Only successful data URLs are stored; a failure is left out so the
+ * export's own retry still gets a fresh ask. The bound keeps a long scroll
+ * through many cards from pinning every picture in the page's memory forever.
+ */
+interface CardImageCache {
+  values: Map<string, string>;
+  inflight: Map<string, Promise<ImageFetchResult>>;
+}
+
+const CARD_IMAGE_CACHE_LIMIT = 64;
+const cardImageCaches = new WeakMap<HTMLElement, CardImageCache>();
+
+function cacheForCard(card: HTMLElement): CardImageCache {
+  let cache = cardImageCaches.get(card);
+  if (!cache) {
+    cache = { values: new Map(), inflight: new Map() };
+    cardImageCaches.set(card, cache);
+  }
+  return cache;
+}
+
+function rememberDataUrl(cache: CardImageCache, url: string, dataUrl: string): void {
+  // Re-inserting moves the entry to the newest end, so the oldest picture is
+  // the one evicted when the bound bites.
+  cache.values.delete(url);
+  cache.values.set(url, dataUrl);
+  while (cache.values.size > CARD_IMAGE_CACHE_LIMIT) {
+    const oldest = cache.values.keys().next().value;
+    if (oldest === undefined) break;
+    cache.values.delete(oldest);
+  }
+}
+
+/**
+ * Resolves one picture for a card through its page-side cache.
+ *
+ * A concurrent warm-up and export share the same in-flight ask, so pressing
+ * copy while preheating neither duplicates the message nor waits for a second
+ * one. Warm-up failures are silent (`warn: false`); the export's own call keeps
+ * the warning.
+ */
+function resolveCardImage(
+  card: HTMLElement,
+  url: string,
+  warn = true
+): Promise<ImageFetchResult> {
+  if (!url) return Promise.resolve({ ok: true, src: '' });
+  if (url.startsWith('data:') || url.startsWith('blob:')) {
+    return Promise.resolve({ ok: true, src: url });
+  }
+
+  const cache = cacheForCard(card);
+  const cached = cache.values.get(url);
+  if (cached !== undefined) {
+    return Promise.resolve({ ok: true, src: cached });
+  }
+  const inflight = cache.inflight.get(url);
+  if (inflight) return inflight;
+
+  const request = resolveImageForExport(url, warn).then((result) => {
+    if (result.ok) rememberDataUrl(cache, url, result.src);
+    return result;
+  });
+  const settle = (): void => {
+    if (cache.inflight.get(url) === request) cache.inflight.delete(url);
+  };
+  request.then(settle, settle);
+  cache.inflight.set(url, request);
+  return request;
 }
 
 export interface CardImagePreparation {
@@ -289,6 +401,25 @@ function insideIgnoredNode(node: Element, root: Element): boolean {
 }
 
 /**
+ * The card's own pictures: every `<img>` the rasterizer will draw.
+ *
+ * A node the rasterizer drops is not a picture on the card: preparing it would
+ * spend a fetch on it and, when that fetch failed, count a grey square that
+ * never reaches the PNG. That is exactly what the media placeholder's blurred
+ * copy is -- a preview the export deliberately leaves out (`Card` mounts it
+ * under `data-html2canvas-ignore`).
+ *
+ * The walk stops at the card: the preview shell *around* the card is marked
+ * too (it is app furniture the rasterizer never receives), and `closest()`
+ * would read that ancestor as if it marked the card's own pictures.
+ */
+function cardImageElements(cardElement: HTMLElement): HTMLImageElement[] {
+  return Array.from(cardElement.querySelectorAll('img')).filter(
+    (img) => !insideIgnoredNode(img, cardElement)
+  );
+}
+
+/**
  * Traverses an element's subtree and temporarily substitutes remote image src
  * attributes with Base64 Data URLs so the HTML5 canvas remains origin-clean
  * during modern-screenshot export, reporting which ones could not be fetched.
@@ -297,20 +428,17 @@ function insideIgnoredNode(node: Element, root: Element): boolean {
  * in a `finally`; a preparation that fails part-way restores what it already
  * changed before rethrowing, so a thrown error never leaves data URLs on the
  * live card.
+ *
+ * `cacheOwner` is the live card whose page-side cache this preparation may read
+ * and fill. The export engine prepares its off-screen copy and passes the live
+ * card, so a warm-up or an earlier export is found under the element the preview
+ * knows; a direct call defaults to `cardElement` itself.
  */
-export async function prepareCardImages(cardElement: HTMLElement): Promise<CardImagePreparation> {
-  // A node the rasterizer drops is not a picture on the card: preparing it would
-  // spend a fetch on it and, when that fetch failed, count a grey square that
-  // never reaches the PNG. That is exactly what the media placeholder's blurred
-  // copy is -- a preview the export deliberately leaves out (`Card` mounts it
-  // under `data-html2canvas-ignore`).
-  //
-  // The walk stops at the card: the preview shell *around* the card is marked
-  // too (it is app furniture the rasterizer never receives), and `closest()`
-  // would read that ancestor as if it marked the card's own pictures.
-  const images = Array.from(cardElement.querySelectorAll('img')).filter(
-    (img) => !insideIgnoredNode(img, cardElement)
-  );
+export async function prepareCardImages(
+  cardElement: HTMLElement,
+  cacheOwner: HTMLElement = cardElement
+): Promise<CardImagePreparation> {
+  const images = cardImageElements(cardElement);
   const originalSources: Array<{ img: HTMLImageElement; originalSrc: string }> = [];
   const pending: Array<{ img: HTMLImageElement; src: string }> = [];
 
@@ -351,7 +479,7 @@ export async function prepareCardImages(cardElement: HTMLElement): Promise<CardI
   const resolveSrc = async (src: string): Promise<ImageFetchResult> => {
     let inflight = byUrl.get(src);
     if (!inflight) {
-      inflight = withinBudget(resolveImageForExport(src), startedAt);
+      inflight = withinBudget(resolveCardImage(cacheOwner, src), startedAt);
       byUrl.set(src, inflight);
     }
     return inflight;
@@ -369,7 +497,7 @@ export async function prepareCardImages(cardElement: HTMLElement): Promise<CardI
   // message to the service worker, and a media-heavy card can carry a dozen.
   // Four at a time keeps the round trips overlapping without opening all of
   // them at once.
-  const CONCURRENCY = 4;
+  const CONCURRENCY = 6;
   let next = 0;
   const fill = async (): Promise<void> => {
     while (next < pending.length) {
@@ -391,19 +519,10 @@ export async function prepareCardImages(cardElement: HTMLElement): Promise<CardI
 
     // Wait for the swapped images to finish decoding. Only the ones this call
     // touched are waited on: an image already carrying a data URL was never
-    // rewritten and has nothing to settle.
-    await Promise.all(
-      pending.map(async ({ img }) => {
-        if (img.complete) return;
-        if (typeof img.decode === 'function') {
-          try {
-            await img.decode();
-          } catch {
-            // Continue if single image decoding fails
-          }
-        }
-      })
-    );
+    // rewritten and has nothing to settle. `complete` alone is not the test --
+    // a cloned image can report complete while the stand-in is still decoding,
+    // and it was the rasterizer's single decode pass that used to cover that.
+    await Promise.all(pending.map(async ({ img }) => decodeImage(img)));
   } catch (err) {
     restore();
     throw err;
@@ -419,6 +538,73 @@ export async function prepareCardImages(cardElement: HTMLElement): Promise<CardI
     failures,
     failedImageCount: failures.reduce((sum, failure) => sum + failure.occurrences, 0),
   };
+}
+
+/** Resolves once the preview picture has loaded or failed, never rejecting. */
+function settledImage(img: HTMLImageElement): Promise<void> {
+  if (img.complete || typeof img.addEventListener !== 'function') return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = (): void => {
+      img.removeEventListener('load', done);
+      img.removeEventListener('error', done);
+      resolve();
+    };
+    img.addEventListener('load', done);
+    img.addEventListener('error', done);
+  });
+}
+
+/**
+ * Fetches the card's remote pictures into the page-side cache ahead of the
+ * click, while the panel sits idle.
+ *
+ * The preview `<img>` elements have already downloaded these pictures for
+ * display, but the extension's proxy cache and the page know nothing about each
+ * other: at click time every picture was fetched again through the service
+ * worker, base64-encoded and shipped across the message channel. Doing that in
+ * idle time moves the cost off the export; a failure is silent and nothing is
+ * cached, so the export's own ask still runs and still reports it.
+ *
+ * Waits for the preview's pictures to settle first -- competing with them would
+ * make the image the user is looking at arrive later -- and stops between
+ * pictures once `shouldCancel` says the card is gone or changed. `requestIdleCallback`
+ * is the caller's job; tests have no such API and skip warm-up entirely.
+ */
+export async function prefetchCardImages(
+  cardElement: HTMLElement,
+  shouldCancel: () => boolean = () => false
+): Promise<void> {
+  if (
+    typeof chrome === 'undefined' ||
+    !chrome.runtime ||
+    typeof chrome.runtime.sendMessage !== 'function'
+  ) {
+    return;
+  }
+
+  const images = cardImageElements(cardElement);
+  await Promise.all(images.map(settledImage));
+
+  const urls = new Set<string>();
+  for (const img of images) {
+    if (shouldCancel()) return;
+    const src = img.src || img.getAttribute('src') || '';
+    if (src && !src.startsWith('data:') && !src.startsWith('blob:')) urls.add(src);
+  }
+
+  const pending = Array.from(urls);
+  const CONCURRENCY = 6;
+  let next = 0;
+  const fill = async (): Promise<void> => {
+    while (next < pending.length) {
+      if (shouldCancel()) return;
+      const url = pending[next++];
+      await resolveCardImage(cardElement, url, false);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, pending.length) }, () => fill())
+  );
 }
 
 /**
@@ -447,6 +633,100 @@ function mountUnzoomedCopy(card: HTMLElement): { copy: HTMLElement; dispose: () 
   wrapper.appendChild(copy);
   host.appendChild(wrapper);
   return { copy, dispose: () => wrapper.remove() };
+}
+
+/** How much bigger than the pixels the export draws a picture must be to resample it. */
+const RESAMPLE_MIN_RATIO = 1.5;
+const RESAMPLE_JPEG_QUALITY = 0.92;
+/** Below this many characters a data URL is too small to be worth touching. */
+const RESAMPLE_MIN_SRC_CHARS = 250_000;
+
+/**
+ * Rewrites the copy's raster images to the pixel size the export actually draws.
+ *
+ * X serves media at `name=orig` -- often 2-4x the pixels any export scale can
+ * show. The rasterizer pays for those pixels twice: every data URL is embedded
+ * in the SVG it decodes, and the canvas allocates the full source bitmap. A
+ * picture only needs as many pixels as its laid-out box times the applied
+ * scale, so anything meaningfully larger is downsampled once on the copy.
+ *
+ * Only data-URL raster pictures are touched (the rasterizer cannot read a
+ * remote one without the proxy, and SVG is vector). Small payloads and images
+ * whose decoded natural size is not meaningfully oversized are skipped without
+ * decoding anything; a re-encode that ends up larger keeps the original. Only
+ * the copy changes; the preview's own images are never rewritten.
+ */
+async function resampleCopyImages(copy: HTMLElement, scale: number): Promise<void> {
+  if (!(scale > 0)) return;
+
+  const resizedBySource = new Map<string, string>();
+
+  for (const img of Array.from(copy.querySelectorAll('img'))) {
+    try {
+      const src = img.src || img.getAttribute('src') || '';
+      if (src.length < RESAMPLE_MIN_SRC_CHARS) continue;
+      const mime = rasterMimeOfDataUrl(src);
+      if (!mime) continue;
+
+      const naturalWidth = img.naturalWidth;
+      const naturalHeight = img.naturalHeight;
+      if (!(naturalWidth > 0) || !(naturalHeight > 0)) continue;
+
+      const rect =
+        typeof img.getBoundingClientRect === 'function'
+          ? img.getBoundingClientRect()
+          : null;
+      const boxWidth = rect && rect.width > 0 ? rect.width : img.offsetWidth;
+      const boxHeight = rect && rect.height > 0 ? rect.height : img.offsetHeight;
+      if (!(boxWidth > 0) || !(boxHeight > 0)) continue;
+      // The long side bounds both contain and cover: cover may crop, but never
+      // needs more pixels along the long side than the box has.
+      const targetMax = Math.max(boxWidth, boxHeight) * scale;
+      if (!(targetMax > 0)) continue;
+
+      const naturalMax = Math.max(naturalWidth, naturalHeight);
+      if (!(naturalMax > targetMax * RESAMPLE_MIN_RATIO)) continue;
+
+      const ratio = targetMax / naturalMax;
+      const outWidth = Math.max(1, Math.round(naturalWidth * ratio));
+      const outHeight = Math.max(1, Math.round(naturalHeight * ratio));
+      const cacheKey = `${outWidth}x${outHeight}:${src}`;
+      let resized = resizedBySource.get(cacheKey);
+      if (resized === undefined) {
+        const canvas = document.createElement('canvas');
+        canvas.width = outWidth;
+        canvas.height = outHeight;
+        const context = canvas.getContext('2d');
+        if (!context) continue;
+        context.drawImage(img, 0, 0, outWidth, outHeight);
+        resized = canvas.toDataURL(
+          mime === 'image/jpeg' ? 'image/jpeg' : 'image/png',
+          RESAMPLE_JPEG_QUALITY
+        );
+        resizedBySource.set(cacheKey, resized);
+      }
+      if (
+        !resized.startsWith('data:image/') ||
+        resized.length >= src.length
+      ) {
+        continue;
+      }
+
+      img.src = resized;
+      // Continue after a decode failure; the rasterizer waits for its own load.
+      await decodeImage(img);
+    } catch {
+      // Any failure leaves the original data URL in place; the export still
+      // succeeds, just at the original cost.
+    }
+  }
+}
+
+function rasterMimeOfDataUrl(src: string): string | null {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,/i.exec(src);
+  if (!match) return null;
+  const mime = match[1].toLowerCase();
+  return mime === 'image/svg+xml' ? null : mime;
 }
 
 /**
@@ -480,12 +760,12 @@ function measureAndFit(card: HTMLElement, requested: number): ScaleFit {
  * Ensures the canvas remains 100% origin-clean without SecurityError.
  *
  * Two rewrites keep the canvas origin-clean and they do different jobs. The src
- * attributes on the live card are replaced first, which is what covers the
+ * attributes on the off-screen copy are replaced first, which is what covers the
  * pictures the card is made of. The `fetchFn` below then covers anything the
- * rasterizer discovers on its own -- an image it meets inside the clone it
- * builds, such as a background it has to resolve -- which the first pass never
- * saw. A third implementation used to rewrite the TweetData model instead of
- * either; nothing reached it, because the card is rasterized from the DOM.
+ * rasterizer discovers on its own -- a background it has to resolve -- which
+ * the first pass never saw. A third implementation used to rewrite the TweetData
+ * model instead of either; nothing reached it, because the card is rasterized
+ * from the DOM.
  */
 export async function renderCardToBlob(
   cardElement: HTMLElement,
@@ -517,25 +797,77 @@ export interface CardRender extends RenderReport {
  * Rendering is dominated by fetching and encoding the pictures, so everything
  * the canvas will need runs ahead: the rasterization has started when this
  * returns.
+ *
+ * Everything that rewrites the card -- dropping ignored nodes, swapping remote
+ * pictures for data URLs, waiting for their decode -- happens on the off-screen
+ * copy, never on the preview. Preparing the live card meant the preview flashed
+ * through stand-ins and reloaded its own pictures afterwards; it also gave the
+ * rasterizer huge data-URL strings to copy.
  */
+/**
+ * The clean render of one card, kept so the same card in the same state is not
+ * rasterized again.
+ *
+ * Keyed by the live card element in a `WeakMap`: a closed dialog or a replaced
+ * card releases its entry with the node. Only clean renders are cached -- no
+ * failed images, a rendered card box and no caller filter -- and the key covers
+ * every input that changes the pixels, including the card's markup and box.
+ */
+interface CachedCardRender {
+  key: string;
+  blob: Blob;
+  report: RenderReport;
+}
+
+const cleanRenderCache = new WeakMap<HTMLElement, CachedCardRender>();
+
+/** Whether this export is eligible to be read from or written to the cache. */
+function isCacheableRender(card: HTMLElement, options: RenderOptions): boolean {
+  return (
+    card.offsetWidth > 0 &&
+    card.offsetHeight > 0 &&
+    options.filter === undefined
+  );
+}
+
+/** Everything that decides a render's pixels, as one comparable string. */
+function renderCacheKey(card: HTMLElement, options: RenderOptions): string {
+  return JSON.stringify([
+    options.format ?? 'png',
+    options.quality ?? null,
+    options.scale ?? null,
+    options.preferHighResolution ?? null,
+    options.backgroundColor ?? null,
+    card.offsetWidth,
+    card.offsetHeight,
+    card.outerHTML,
+  ]);
+}
+
 export async function beginCardRender(
   cardElement: HTMLElement,
   options: RenderOptions = {}
 ): Promise<CardRender> {
-  // Prepared before the rasterizing `try`: mounting the copy can throw (a
-  // detached card, a hostile document), and that used to leave the live card
-  // holding data URLs until the next export.
-  let preparation: CardImagePreparation;
-  try {
-    preparation = await prepareCardImages(cardElement);
-  } catch (err) {
-    throw new ExportRenderError('rasterizer', describeError(err), err);
+  // A clean render of this exact card state is reusable: hand back the blob and
+  // report without mounting a copy or asking the proxy again. The report
+  // callback still runs, because the caller reads its copy of it.
+  if (isCacheableRender(cardElement, options)) {
+    const cached = cleanRenderCache.get(cardElement);
+    if (cached && cached.key === renderCacheKey(cardElement, options)) {
+      if (options.report) {
+        try {
+          options.report(cached.report);
+        } catch {
+          // Reporting is a courtesy; it may not break the export.
+        }
+      }
+      return { ...cached.report, blob: Promise.resolve(cached.blob) };
+    }
   }
-  // The restoration lives inside the render, not in a `finally` around it: a
-  // caller that hands the picture to the clipboard and returns would otherwise
-  // put the remote sources back on the live card before the rasterizer drew it.
-  const render = mountAndRender(cardElement, preparation, options);
-  return render.measured;
+  // The copy's lifetime lives inside the render, not in a `finally` around it:
+  // a caller that hands the picture to the clipboard and returns would otherwise
+  // tear the copy down before the rasterizer drew it.
+  return mountAndRender(cardElement, options).measured;
 }
 
 function describeError(err: unknown): string {
@@ -565,7 +897,6 @@ function scaleFor(
  */
 function mountAndRender(
   cardElement: HTMLElement,
-  preparation: CardImagePreparation,
   options: RenderOptions
 ): { measured: Promise<CardRender> } {
   let resolveObject: ((render: CardRender) => void) | null = null;
@@ -598,6 +929,9 @@ function mountAndRender(
 
   const run = (async (): Promise<Blob> => {
     let mounted: { copy: HTMLElement; dispose: () => void } | null = null;
+    // The card's fetch budget starts with the export; the rasterizer's own
+    // fetchFn below shares it with the preparation pass.
+    const fetchStartedAt = Date.now();
     try {
       mounted = mountUnzoomedCopy(cardElement);
       const copy = mounted.copy;
@@ -605,19 +939,23 @@ function mountAndRender(
       // Nodes the rasterizer would drop are dropped from the copy too. They are
       // preview-only overlays (the exclude button, a picture's waiting block and
       // its blurred stand-in), so removing them costs no layout, and it keeps
-      // their sources out of the decode wait below and out of the copy the
-      // rasterizer is handed.
+      // their sources out of the copy the rasterizer is handed.
       for (const ignored of Array.from(
         copy.querySelectorAll(IGNORE_ATTRS.map((attr) => `[${attr}="true"]`).join(', '))
       )) {
         ignored.remove();
       }
 
-      await Promise.all(
-        Array.from(copy.querySelectorAll('img')).map((img) =>
-          typeof img.decode === 'function' ? img.decode().catch(() => {}) : undefined
-        )
-      );
+      // The pictures are swapped and decoded on the copy; the live card is never
+      // rewritten, so the preview neither flashes nor reloads and there is
+      // nothing to restore when the copy leaves. The live element is still the
+      // cache's owner, so a warm-up or an earlier export is found under it.
+      let preparation: CardImagePreparation;
+      try {
+        preparation = await prepareCardImages(copy, cardElement);
+      } catch (err) {
+        throw new ExportRenderError('rasterizer', describeError(err), err);
+      }
 
       const { requested: scaleRequested, fit } = scaleFor(copy, options);
       const scale = fit.applied;
@@ -662,6 +1000,10 @@ function mountAndRender(
         }
       }
 
+      // Pictures are shrunk only after the applied scale is known: the target
+      // size is the laid-out box times that scale.
+      await resampleCopyImages(copy, scale);
+
       const filter = (node: Node): boolean => {
         if (node instanceof HTMLElement) {
           // `data-html2canvas-ignore` is the attribute the card actually emits
@@ -675,7 +1017,7 @@ function mountAndRender(
         return true;
       };
 
-      return await verifyRenderedBlob(
+      const blob = await verifyRenderedBlob(
         await domToBlob(copy, {
           scale,
           type: spec.mime,
@@ -688,35 +1030,48 @@ function mountAndRender(
             removeAbnormalAttributes: true,
             removeControlCharacter: true,
           },
+          // The card draws with the system font stacks from `themes.ts`: its
+          // stylesheet lives in a shadow root and declares no `@font-face`, so
+          // the rasterizer's web-font scan can only read the host page's style
+          // sheets and find nothing to embed. Turning it off skips that scan
+          // (and any font fetch it might trigger) with no change to the pixels.
+          font: false,
           filter,
           fetchFn: async (url: string) => {
             // The same rule the card's own pictures follow: a picture the proxy
             // could not deliver is drawn as the placeholder rather than left to
             // fail against the canvas. A blob URL is the rasterizer's to fetch,
-            // and the proxy never sees one.
-            const result = await resolveImageForExport(url);
+            // and the proxy never sees one. The budget keeps a rasterizer-found
+            // picture from holding the export open when the worker never answers.
+            const result = await withinBudget(
+              resolveCardImage(cardElement, url),
+              fetchStartedAt
+            );
             const src = result.ok ? result.src : FALLBACK_PLACEHOLDER_DATA_URL;
             return src.startsWith('data:') ? src : false;
           },
         }),
         format
       );
+      if (report.failedImageCount === 0 && isCacheableRender(cardElement, options)) {
+        cleanRenderCache.set(cardElement, {
+          key: renderCacheKey(cardElement, options),
+          blob,
+          report,
+        });
+      }
+      return blob;
     } catch (err) {
-      // Everything else -- the decode pass, a too-tall card, the rasterizer --
-      // settles `measured` here, so a caller awaiting the measurement hears
-      // about it instead of waiting for a promise nobody will resolve.
+      // Everything else -- prepare, a too-tall card, the rasterizer -- settles
+      // `measured` here, so a caller awaiting the measurement hears about it
+      // instead of waiting for a promise nobody will resolve.
       rejected(err);
       throw err;
     } finally {
-      // The copy leaves first: the rasterizer has one last look at it, and a
-      // dispose that threw must not be the reason the live card keeps its data
-      // URLs. The copy's own wrapper is `position: fixed` and off-screen, so a
-      // copy that outlives this call cannot shift anything the user sees.
-      try {
-        mounted?.dispose();
-      } finally {
-        preparation.restore();
-      }
+      // The copy is `position: fixed` and off-screen, so a copy that outlives
+      // this call cannot shift anything the user sees. Nothing on the live card
+      // was changed, so there is nothing to put back.
+      mounted?.dispose();
     }
   })();
 

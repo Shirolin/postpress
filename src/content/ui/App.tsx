@@ -15,7 +15,7 @@ import { threadSession, toggleExcluded } from '../threadSession.ts';
 import { CARD_WIDTH, viewportPadding } from './geometry.ts';
 import { EXPORT_FORMAT, EXPORT_QUALITY, EXPORT_QUALITY_VALUE } from './options.ts';
 import type { ExportAction, ExportOutcome, ExportRequestOptions } from '../engine/index.ts';
-import { ExportRenderError, exportSizeReadout } from '../engine/index.ts';
+import { ExportRenderError, exportSizeReadout, prefetchCardImages } from '../engine/index.ts';
 
 import { getTranslation, resolveLocale, formatPreviewSummary } from '../i18n.ts';
 
@@ -665,6 +665,42 @@ export function App({ threadData, onClose, onExport, initialConfig }: AppProps):
       list.style.overflow = '';
     };
   }, [exclusionSignatureValue]);
+
+  /**
+   * Warms the page-side picture cache while the panel sits idle.
+   *
+   * The preview's own `<img>` elements have already loaded every picture for
+   * display, but the extension's proxy is a separate cache: at click time each
+   * picture is fetched again through the service worker, base64-encoded and sent
+   * over the message channel. Fetching them here, once the card is measured, the
+   * stored preferences are known and the preview's pictures have settled, moves
+   * that cost out of the export -- and a repeat export or the clipboard
+   * fallback's download finds them already in the page cache.
+   *
+   * Idle work only: the test DOM shim has no `requestIdleCallback`, so tests
+   * skip warm-up entirely rather than faking the API. No progress state is drawn
+   * for it (see docs/loading-states.md); a failed warm-up is silent and the
+   * export still asks on its own.
+   */
+  useEffect(() => {
+    if (!isCardMeasured || !preferencesLoaded) return;
+    if (typeof requestIdleCallback !== 'function' || typeof cancelIdleCallback !== 'function') return;
+    const card = cardRef.current;
+    if (!card) return;
+
+    let cancelled = false;
+    const idle = requestIdleCallback(
+      () => {
+        if (cancelled) return;
+        prefetchCardImages(card, () => cancelled).catch(() => {});
+      },
+      { timeout: 1500 }
+    );
+    return () => {
+      cancelled = true;
+      cancelIdleCallback(idle);
+    };
+  }, [isCardMeasured, preferencesLoaded, threadData, exclusionSignatureValue]);
 
   /**
    * The card's own last fitted geometry: the height it had, and the zoom `fit`

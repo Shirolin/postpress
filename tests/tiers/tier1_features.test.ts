@@ -41,7 +41,7 @@ import { ASPECT_RATIO, CANVAS_BACKGROUND, CANVAS_RATIO, EXPORT_FORMAT, EXPORT_QU
 import { aspectMinHeight, CARD_WIDTH, GRID_TRACKS, heroCellRatio, heroRowShare, MEDIA_MOUNT, NARROW_BREAKPOINT, NARROW_VIEWPORT_PADDING, VIEWPORT_PADDING, viewportPadding } from '../../src/content/ui/geometry.ts';
 import { POPUP_COPY } from '../../src/content/popupCopy.ts';
 import { planMediaGrid } from '../../src/content/ui/mediaGrid.ts';
-import { isAllowedHost, clearImageCache, getImageCacheSize } from '../../src/background/proxy.ts';
+import { isAllowedHost, clearImageCache, getImageCacheSize, handleFetchImageBase64 } from '../../src/background/proxy.ts';
 import { upgradeAvatarUrl, upgradePhotoUrl, getPhotoPreviewUrl } from '../../src/content/adapter/urls.ts';
 import { sanitizeQrUrl, generateQrCodeData, CardQrCode } from '../../src/content/ui/qrcode.ts';
 
@@ -507,6 +507,96 @@ test('F4.8: the cache evicts the least recently used entry, not the oldest', asy
       assert.equal(urls.length, fetchesBefore, 'the touched entry survives the eviction');
     }
   );
+});
+
+test('F4.9: the browser-native encoder is used when FileReader exists', async () => {
+  const chromeMock = await serviceWorker();
+  clearImageCache();
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const realFileReader = (globalThis as Record<string, unknown>).FileReader;
+  let askedType = '';
+  class RecordingFileReader {
+    result: string | ArrayBuffer | null = null;
+    error: DOMException | null = null;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    abort(): void {
+      this.onabort?.();
+    }
+    readAsDataURL(blob: Blob): void {
+      askedType = blob.type;
+      blob.arrayBuffer().then((buffer) => {
+        this.result = `data:${blob.type};base64,${Buffer.from(buffer).toString('base64')}`;
+        this.onload?.();
+      });
+    }
+  }
+  (globalThis as Record<string, unknown>).FileReader = RecordingFileReader;
+  try {
+    await withFetch(
+      () => new Response(png, { status: 200, headers: { 'content-type': 'image/png' } }),
+      async () => {
+        const res = await chromeMock.runtime.sendMessage({
+          type: 'FETCH_IMAGE_BASE64',
+          url: 'https://pbs.twimg.com/media/native.png',
+        });
+        assert.equal(res.success, true);
+        if (!res.success) return;
+        assert.equal(askedType, 'image/png', 'the reader must be handed the sniffed type');
+        assert.equal(res.dataUrl, `data:image/png;base64,${Buffer.from(png).toString('base64')}`);
+      }
+    );
+  } finally {
+    (globalThis as Record<string, unknown>).FileReader = realFileReader;
+    clearImageCache();
+  }
+});
+
+test('F4.10: a native encode still ends at the request deadline', async () => {
+  clearImageCache();
+  const realFileReader = (globalThis as Record<string, unknown>).FileReader;
+  let aborted = false;
+  class SlowFileReader {
+    result: string | ArrayBuffer | null = null;
+    error: DOMException | null = null;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    private timer: ReturnType<typeof setTimeout> | null = null;
+    abort(): void {
+      aborted = true;
+      if (this.timer !== null) clearTimeout(this.timer);
+      this.onabort?.();
+    }
+    readAsDataURL(): void {
+      this.timer = setTimeout(() => {
+        this.result = 'data:image/png;base64,AAAA';
+        this.onload?.();
+      }, 200);
+    }
+  }
+  (globalThis as Record<string, unknown>).FileReader = SlowFileReader;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      headers: new Map([['content-type', 'image/png']]) as any,
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+    }) as any) as typeof fetch;
+  try {
+    const res = await handleFetchImageBase64('https://pbs.twimg.com/media/slow.png', 25);
+    assert.equal(res.success, false, 'an encode past the deadline must not be reported as a success');
+    if (res.success) return;
+    assert.match(res.error, /timeout/i);
+    assert.equal(aborted, true, 'the reader has to be aborted with the request');
+  } finally {
+    globalThis.fetch = realFetch;
+    (globalThis as Record<string, unknown>).FileReader = realFileReader;
+    clearImageCache();
+  }
 });
 
 // -------------------------------------------------------------
@@ -4989,6 +5079,100 @@ test('F25.7: an avatar the proxy cannot deliver exports as the silhouette, not a
       else delete scope.chrome;
     }
   });
+});
+
+test('F25.9: a repeat export of the same card asks the proxy for nothing', async () => {
+  // The page-side cache: the first export fills it per card element, and a
+  // second export (retry, clipboard fallback, the other button) reads it
+  // instead of crossing the service worker again.
+  const stub = await rasterizer();
+  stub.resetRasterizer();
+  const engine = await exportEngine();
+  const scope = globalThis as Record<string, unknown>;
+  const savedChrome = scope.chrome;
+
+  let asks = 0;
+  const chromeMock = createChromeMock();
+  chromeMock.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: any) => {
+    if (message?.type !== 'FETCH_IMAGE_BASE64') return false;
+    asks++;
+    sendResponse({ success: true, dataUrl: `data:image/jpeg;base64,CACHED_${asks}` });
+    return false;
+  });
+  scope.chrome = chromeMock;
+
+  try {
+    await withMountedCard(EXPORT_THREAD, async (card) => {
+      await engine.renderCardToBlob(card);
+      const firstAsks = asks;
+      assert.ok(firstAsks > 0, 'the first export never asked the proxy');
+
+      await engine.renderCardToBlob(card);
+      assert.equal(asks, firstAsks, 'the second export re-asked the proxy');
+    });
+
+    const second = imageSources(stub.rasterizerCalls[1].target as DomElement);
+    assert.ok(second.length >= 3);
+    for (const src of second) {
+      assert.ok(src.startsWith('data:image/jpeg;base64,CACHED_'),
+        `the cached picture was lost on the second export: ${src}`);
+    }
+  } finally {
+    if (savedChrome !== undefined) scope.chrome = savedChrome;
+    else delete scope.chrome;
+  }
+});
+
+test('F25.10: an export never rewrites the live preview’s image sources', async () => {
+  // Preparing happens on the off-screen copy. The live preview must stay on its
+  // remote sources from the click to the end: rewriting them was what made the
+  // panel flash and reload its own pictures after every export.
+  const stub = await rasterizer();
+  stub.resetRasterizer();
+  const engine = await exportEngine();
+  const scope = globalThis as Record<string, unknown>;
+  const savedChrome = scope.chrome;
+
+  let held: Array<(response: unknown) => void> = [];
+  const chromeMock = createChromeMock();
+  chromeMock.runtime.onMessage.addListener((message: any, _sender: any, sendResponse: any) => {
+    if (message?.type !== 'FETCH_IMAGE_BASE64') return false;
+    held.push(sendResponse);
+    return true; // hold the answer until the assertions have run
+  });
+  scope.chrome = chromeMock;
+
+  try {
+    await withMountedCard(EXPORT_THREAD, async (card) => {
+      const before = imageSources(card);
+      assert.ok(before.some((src) => src.startsWith('https://')));
+
+      const rendering = engine.renderCardToBlob(card);
+      for (let i = 0; i < 40 && held.length === 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      assert.ok(held.length > 0, 'the export never asked the proxy');
+      assert.deepEqual(imageSources(card), before, 'the live card was rewritten mid-export');
+
+      const pending = held;
+      held = [];
+      for (const respond of pending) {
+        respond({ success: true, dataUrl: 'data:image/jpeg;base64,CLEAN' });
+      }
+      await rendering;
+      assert.deepEqual(imageSources(card), before, 'the live card was left rewritten after the export');
+    });
+
+    const target = stub.rasterizerCalls[0].target as DomElement;
+    const sources = imageSources(target);
+    assert.ok(sources.length >= 3);
+    for (const src of sources) {
+      assert.ok(src.startsWith('data:'), `an unproxied image reached the rasterizer: ${src}`);
+    }
+  } finally {
+    if (savedChrome !== undefined) scope.chrome = savedChrome;
+    else delete scope.chrome;
+  }
 });
 
 // -------------------------------------------------------------
