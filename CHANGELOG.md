@@ -3,6 +3,21 @@
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.5.0] - 2026-12-30
+
+### 新增
+
+- **复制图片大幅提速（暖复制 50×–200×）**：页面侧按卡片缓存已转好的图片 data URL，空闲时预热（`requestIdleCallback`），再次复制不再经 service worker 重新下载、base64 编码和跨进程传输；导出前先在离屏副本上换图（不再改写实时预览的 `img.src`，预览不再闪烁），内嵌大图按导出目标像素重采样，`font: false` 跳过对宿主页面样式表的字体扫描，解码加 3 秒超时保护。同一张卡在相同状态下重复复制直接复用已渲染的 Blob。`verify-live-copy.mjs` 在登录态 x.com 实测：暖复制 58–118ms（原 7s），冷复制约 1.1–3s。
+- **Service worker 图片代理改用浏览器原生 base64 编码**：用 `FileReader.readAsDataURL` 替换手写分块编码（4MiB 76ms→22ms），同一 URL 的在途请求去重，超时中止信号覆盖到编码阶段。
+
+### 修复
+
+- **引文推文的引用帖与原始时间戳不再丢**（GraphQL 通道）：转发解包只读了外层对象，嵌套原帖的 `quotePost` 与 `timestamp` 现在一并取回。
+- **长文实体与结尾文章链接按 Unicode 码位切分**：X 的实体索引按码位计数，旧的 UTF-16 `slice` 会在 astral emoji 处切坏，出现 `�`。
+- **`instruction.moduleItems` 加 `Array.isArray` 守卫**：某些指令的 `moduleItems` 不是数组，直接迭代会抛错。
+- **无障碍**：弹窗新增 Shadow DOM 感知的焦点陷阱（Tab/Shift+Tab 不再跑到弹窗外，跳过 disabled/inert/隐藏元素）；状态区 `role=status` 补上导出进行中、按钮 flash 结果的读屏播报；分区标题改为 `<h2>`；弹窗焦点环与对比度令牌、24px 最小点击目标、错误/徽章对比度按 WCAG 2.2 调整；官网页加入动效暂停控制。
+- **注入与 GraphQL 性能**：`injectAll` 的后备扫描只在主路径没找到操作栏时才跑，MutationObserver 遇到已注入按钮的推文变动直接跳过；GraphQL 索引改为按需惰性构建、单遍剪枝遍历，减少每条时间线响应的全量解析。
+
 ## [1.4.4] - 2026-12-18
 
 ### 修复
